@@ -24,3 +24,25 @@ Share adaptations of this file under the same CC BY-SA license.
 
 The previous UniMorph-based build (CC BY-SA 3.0) can still be reproduced with
 `go run ./cmd/convertconj -format unimorph …` if needed.
+
+Italian verb paradigms in conj/ita-conj.json are derived from the
+Kaikki.org Italian verb extract
+(https://kaikki.org/dictionary/Italian/pos-verb/), produced by Wiktextract
+from English Wiktionary.
+
+Source download (preferred):
+https://kaikki.org/dictionary/Italian/pos-verb/kaikki.org-dictionary-Italian-by-pos-verb.jsonl.gz
+
+License: Creative Commons Attribution-ShareAlike 4.0 International
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Adaptations in this file: finite indicative and subjunctive forms, the
+affirmative and negative imperative, the gerund, and the masculine singular
+past participle only; clitic-combined forms (-si), multiword verbs, and
+register-tagged variants (archaic, rare, literary, ...) dropped; stress
+marks reduced to standard orthography (word-final accents kept on
+polysyllables and on è/dà/può-class monosyllables); paradigms kept only
+when the infinitive is also a headword in the bundled ita-deu dictionary.
+
+Attribute Kaikki.org / Wiktextract and the English Wiktionary contributors.
+Share adaptations of this file under the same CC BY-SA license.
