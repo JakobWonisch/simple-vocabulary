@@ -16,6 +16,11 @@ type Entry struct {
 	POS          PosTags  `json:"pos,omitempty"`
 	Translations []string `json:"translations"`
 	TargetGender string   `json:"targetGender,omitempty"`
+	// Roman is the scholarly transliteration of a non-Latin lemma (empty for
+	// Latin-script languages). Phonetic is the same word rendered in common
+	// German letters for sounding it out.
+	Roman    string `json:"roman,omitempty"`
+	Phonetic string `json:"phonetic,omitempty"`
 }
 
 const (
@@ -34,6 +39,10 @@ type Card struct {
 	Translations  []string `json:"translations,omitempty"`
 	POS           string   `json:"pos,omitempty"` // primary tag for display/storage
 	FoundInDict   bool     `json:"foundInDict"`
+	// Roman and Phonetic describe the source-language lemma (fidel word on
+	// Amharic cards) no matter which card side shows it.
+	Roman    string `json:"roman,omitempty"`
+	Phonetic string `json:"phonetic,omitempty"`
 	// Matched is the German gloss that matched a DE-side search, when any.
 	Matched string `json:"matched,omitempty"`
 
@@ -74,8 +83,8 @@ type fileShape struct {
 type Dictionary struct {
 	SourceLang string
 	TargetLang string
-	forward    map[string]Entry // es → de
-	reverse    map[string]Entry // de → es (best-effort)
+	forward    map[string]Entry // source → target
+	reverse    map[string]Entry // target → source (best-effort)
 }
 
 // LoadJSON loads a converted FreeDict JSON file.
@@ -107,7 +116,8 @@ func LoadJSON(path string) (*Dictionary, error) {
 		if len(e.Translations) == 0 {
 			continue
 		}
-		// Prefer first translation as reverse headword.
+		// Prefer first translation as reverse headword. Roman/Phonetic keep
+		// describing the forward lemma, which is this card's answer side.
 		rk := normalizeKey(e.Translations[0])
 		if _, exists := d.reverse[rk]; !exists {
 			d.reverse[rk] = Entry{
@@ -116,13 +126,15 @@ func LoadJSON(path string) (*Dictionary, error) {
 				POS:          append(PosTags(nil), e.POS...),
 				Translations: []string{e.Lemma},
 				TargetGender: e.Gender,
+				Roman:        e.Roman,
+				Phonetic:     e.Phonetic,
 			}
 		}
 	}
 	return d, nil
 }
 
-// Lookup finds an entry by lemma in the Spanish→German map.
+// Lookup finds an entry by lemma in the source→target map.
 func (d *Dictionary) Lookup(lemma string) (Entry, bool) {
 	e, ok := d.forward[normalizeKey(lemma)]
 	if ok {
@@ -133,7 +145,7 @@ func (d *Dictionary) Lookup(lemma string) (Entry, bool) {
 	return e, ok
 }
 
-// LookupReverse finds German→Spanish.
+// LookupReverse finds target→source.
 func (d *Dictionary) LookupReverse(lemma string) (Entry, bool) {
 	e, ok := d.reverse[normalizeKey(lemma)]
 	if ok {
@@ -178,7 +190,7 @@ func (d *Dictionary) EnrichLemmaGlosses(pairs []LemmaGloss) []Card {
 		}
 		seen[key] = struct{}{}
 
-		card, ok := cardFromEntry(e, lemma, pair.Gloss)
+		card, ok := d.cardFromEntry(e, lemma, pair.Gloss)
 		if !ok {
 			continue
 		}
@@ -225,7 +237,7 @@ func (d *Dictionary) Search(query string, limit int, keep func(Card) bool) []Car
 		if m.score < 0 {
 			continue
 		}
-		card, ok := cardFromEntry(e, e.Lemma, m.gloss)
+		card, ok := d.cardFromEntry(e, e.Lemma, m.gloss)
 		if !ok {
 			continue
 		}
@@ -365,6 +377,15 @@ func scoreEntry(e Entry, q, qFold string, stems []string) entryMatch {
 		return entryMatch{score: searchScoreLemmaFolded, key: lemma}
 	}
 
+	// Transliterated queries ("selam") hit the romanized forms of non-Latin
+	// lemmas like a folded lemma prefix.
+	for _, alt := range []string{e.Phonetic, e.Roman} {
+		altFold := stripDiacritics(normalizeKey(alt))
+		if altFold != "" && strings.HasPrefix(altFold, qFold) {
+			return entryMatch{score: searchScoreLemmaFolded, key: lemma}
+		}
+	}
+
 	best := entryMatch{score: -1, key: lemma, viaDE: true}
 	for i, tr := range e.Translations {
 		tn := normalizeKey(tr)
@@ -470,7 +491,7 @@ func translationWords(s string) []string {
 	return out
 }
 
-func cardFromEntry(e Entry, requested, preferredGloss string) (Card, bool) {
+func (d *Dictionary) cardFromEntry(e Entry, requested, preferredGloss string) (Card, bool) {
 	matched := matchDictionaryGloss(e.Translations, preferredGloss)
 	translations := topTranslations(e.Translations, maxCardTranslations)
 	if matched != "" {
@@ -481,12 +502,14 @@ func cardFromEntry(e Entry, requested, preferredGloss string) (Card, bool) {
 	}
 	return Card{
 		Source:        displayLemma(e.Lemma, requested),
-		SourceArticle: Article("es", e.Gender, e.POS, displayLemma(e.Lemma, requested)),
+		SourceArticle: Article(d.SourceLang, e.Gender, e.POS, displayLemma(e.Lemma, requested)),
 		Target:        translations[0],
-		TargetArticle: Article("de", e.TargetGender, e.POS, ""),
+		TargetArticle: Article(d.TargetLang, e.TargetGender, e.POS, ""),
 		Translations:  translations,
 		POS:           e.POS.Primary(),
 		FoundInDict:   true,
+		Roman:         e.Roman,
+		Phonetic:      e.Phonetic,
 		Matched:       matched,
 		posTags:       append(PosTags(nil), e.POS...),
 	}, true

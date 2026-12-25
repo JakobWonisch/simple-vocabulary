@@ -7,6 +7,8 @@ import (
 
 func TestEnrichWordsUsesDictionaryOnly(t *testing.T) {
 	d := &Dictionary{
+		SourceLang: "es",
+		TargetLang: "de",
 		forward: map[string]Entry{
 			"casa":  {Lemma: "casa", Gender: "f", POS: PosTags{"n"}, Translations: []string{"Haus"}, TargetGender: "n"},
 			"perro": {Lemma: "perro", Gender: "m", POS: PosTags{"n"}, Translations: []string{"Hund"}, TargetGender: "m"},
