@@ -90,7 +90,7 @@ const LANGS = {
     targetName: "Deutsch",
     dirFwd: "it-de",
     dirRev: "de-it",
-    conjugation: false,
+    conjugation: true,
     flag: "/img/flags/it.svg",
     searchLabel: "Italienisch oder Deutsch suchen",
     searchPlaceholder: "z. B. casa oder Haus",
@@ -222,7 +222,7 @@ async function refreshConjugationParadigms(set) {
     const res = await fetch("/api/conj/paradigms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ lemmas }),
+      body: JSON.stringify({ lang: setLang(set), lemmas }),
     });
     if (!res.ok) return;
     const data = await res.json();
@@ -299,41 +299,91 @@ let repaintStudy = () => { };
 let closeOpenSetMenu = () => { };
 let openMenuButton = null;
 
-const PERSONS = [
-  { id: "yo", index: 0, label: "yo" },
-  { id: "tu", index: 1, label: "tú" },
-  { id: "el", index: 2, label: "él/ella/usted" },
-  { id: "nos", index: 3, label: "nosotros" },
-  { id: "vos", index: 4, label: "vosotros" },
-  { id: "ellos", index: 5, label: "ellos/ellas/ustedes" },
-];
-
-const TENSE_OPTIONS = {
-  ind: [
-    ["prs", "Presente"],
-    ["pfv", "Pretérito indefinido"],
-    ["ipfv", "Imperfecto"],
-    ["fut", "Futuro"],
-  ],
-  sbjv: [
-    ["prs", "Presente"],
-    ["ra", "Imperfecto (-ra)"],
-    ["se", "Imperfecto (-se)"],
-    ["fut", "Futuro"],
-  ],
-  imp: [
-    ["pos", "Afirmativo/Bejahend"],
-    ["neg", "Negativo/Verneinend"],
-  ],
+// Conjugation UI strings are per-language; the studied set's language picks
+// the table. Languages without their own entry reuse the Spanish labels.
+const CONJ_UI = {
+  es: {
+    persons: [
+      { id: "yo", index: 0, label: "yo" },
+      { id: "tu", index: 1, label: "tú" },
+      { id: "el", index: 2, label: "él/ella/usted" },
+      { id: "nos", index: 3, label: "nosotros" },
+      { id: "vos", index: 4, label: "vosotros" },
+      { id: "ellos", index: 5, label: "ellos/ellas/ustedes" },
+    ],
+    tenses: {
+      ind: [
+        ["prs", "Presente"],
+        ["pfv", "Pretérito indefinido"],
+        ["ipfv", "Imperfecto"],
+        ["fut", "Futuro"],
+      ],
+      sbjv: [
+        ["prs", "Presente"],
+        ["ra", "Imperfecto (-ra)"],
+        ["se", "Imperfecto (-se)"],
+        ["fut", "Futuro"],
+      ],
+      imp: [
+        ["pos", "Afirmativo/Bejahend"],
+        ["neg", "Negativo/Verneinend"],
+      ],
+    },
+    modes: {
+      ind: "Indicativo/Indikativ",
+      cond: "Condicional/Konditional",
+      sbjv: "Subjuntivo/Subjunktiv",
+      imp: "Imperativo/Imperativ",
+      ger: "Gerundio y participio/Gerundium & Partizip",
+    },
+    formal: { 2: "usted", 5: "ustedes" },
+    neg: "no",
+    gerLabel: "gerundio",
+    ptcpLabel: "participio perfecto",
+  },
+  it: {
+    persons: [
+      { id: "io", index: 0, label: "io" },
+      { id: "tu", index: 1, label: "tu" },
+      { id: "lui", index: 2, label: "lui/lei/Lei" },
+      { id: "noi", index: 3, label: "noi" },
+      { id: "voi", index: 4, label: "voi" },
+      { id: "loro", index: 5, label: "loro/Loro" },
+    ],
+    tenses: {
+      ind: [
+        ["prs", "Presente"],
+        ["pfv", "Passato remoto"],
+        ["ipfv", "Imperfetto"],
+        ["fut", "Futuro"],
+      ],
+      sbjv: [
+        ["prs", "Presente"],
+        ["ipfv", "Imperfetto"],
+      ],
+      imp: [
+        ["pos", "Affermativo/Bejahend"],
+        ["neg", "Negativo/Verneinend"],
+      ],
+    },
+    modes: {
+      ind: "Indicativo/Indikativ",
+      cond: "Condizionale/Konditional",
+      sbjv: "Congiuntivo/Konjunktiv",
+      imp: "Imperativo/Imperativ",
+      ger: "Gerundio e participio/Gerundium & Partizip",
+    },
+    formal: { 2: "Lei", 5: "Loro" },
+    neg: "non",
+    gerLabel: "gerundio",
+    ptcpLabel: "participio passato",
+  },
 };
 
-const MODE_LABEL = {
-  ind: "Indicativo/Indikativ",
-  cond: "Condicional/Konditional",
-  sbjv: "Subjuntivo/Subjunktiv",
-  imp: "Imperativo/Imperativ",
-  ger: "Gerundio y participio/Gerundium & Partizip",
-};
+// conjUI resolves the conjugation labels for a language code.
+function conjUI(code) {
+  return CONJ_UI[code] || CONJ_UI.es;
+}
 
 function persist() {
   if (!stateReady) return;
@@ -1552,6 +1602,8 @@ function renderConjugation(setId) {
   const removeBtn = document.getElementById("conj-remove");
   const statusEl = document.getElementById("conj-status");
 
+  const cui = conjUI(setLang(set));
+
   let current = null;
   let orderCache = null;
   let allRevealed = false;
@@ -1582,9 +1634,9 @@ function renderConjugation(setId) {
   }
 
   function personSequence(cardId) {
-    if (state.conjugation.order !== "random") return PERSONS;
+    if (state.conjugation.order !== "random") return cui.persons;
     if (!orderCache || orderCache.id !== cardId) {
-      orderCache = { id: cardId, list: shuffle(PERSONS) };
+      orderCache = { id: cardId, list: shuffle(cui.persons) };
     }
     return orderCache.list;
   }
@@ -1594,8 +1646,8 @@ function renderConjugation(setId) {
     const mode = state.conjugation.mode;
     if (mode === "ger") {
       const forms = [];
-      if (paradigm.ger) forms.push({ id: "ger", label: "gerundio", form: paradigm.ger });
-      if (paradigm.ptcp) forms.push({ id: "ptcp", label: "participio perfecto", form: paradigm.ptcp });
+      if (paradigm.ger) forms.push({ id: "ger", label: cui.gerLabel, form: paradigm.ger });
+      if (paradigm.ptcp) forms.push({ id: "ptcp", label: cui.ptcpLabel, form: paradigm.ptcp });
       return forms;
     }
     const persons = personSequence(card.id);
@@ -1605,10 +1657,8 @@ function renderConjugation(setId) {
       return persons
         .map((p) => {
           const bare = row?.[p.index] || "";
-          let label = p.label;
-          if (p.index === 2) label = "usted";
-          else if (p.index === 5) label = "ustedes";
-          return { ...p, label, form: bare && neg ? `no ${bare}` : bare };
+          const label = cui.formal[p.index] || p.label;
+          return { ...p, label, form: bare && neg ? `${cui.neg} ${bare}` : bare };
         })
         .filter((p) => p.form);
     }
@@ -1623,10 +1673,10 @@ function renderConjugation(setId) {
 
   function focusLabel() {
     const mode = state.conjugation.mode;
-    if (mode === "ger" || mode === "cond") return MODE_LABEL[mode] || "";
-    const tense = TENSE_OPTIONS[mode]?.find(([id]) => id === state.conjugation.tense);
-    if (!tense) return MODE_LABEL[mode] || "";
-    return `${MODE_LABEL[mode] || ""} · ${tense[1]}`;
+    if (mode === "ger" || mode === "cond") return cui.modes[mode] || "";
+    const tense = cui.tenses[mode]?.find(([id]) => id === state.conjugation.tense);
+    if (!tense) return cui.modes[mode] || "";
+    return `${cui.modes[mode] || ""} · ${tense[1]}`;
   }
 
   function showDone() {
@@ -1930,11 +1980,12 @@ function syncConjugationControls() {
   const tenseWrap = document.getElementById("settings-tense");
   if (!modeSel || !tenseSel || !tenseWrap) return;
   const c = state.conjugation;
+  const cui = conjUI(openSet()?.lang || state.language);
   if (c.mode === "ind" && c.tense === "cond") c.mode = "cond";
-  if (!MODE_LABEL[c.mode]) c.mode = "ind";
+  if (!cui.modes[c.mode]) c.mode = "ind";
   if (c.order !== "random") c.order = "default";
   modeSel.value = c.mode;
-  const opts = TENSE_OPTIONS[c.mode];
+  const opts = cui.tenses[c.mode];
   const needsTense = !!opts;
   tenseWrap.hidden = !needsTense;
   const tenseLabel = tenseWrap.querySelector("span");
@@ -2442,8 +2493,9 @@ settingsPop.addEventListener("change", (e) => {
     return;
   }
   if (e.target.id === "conj-mode") {
-    state.conjugation.mode = MODE_LABEL[e.target.value] ? e.target.value : "ind";
-    const opts = TENSE_OPTIONS[state.conjugation.mode];
+    const cui = conjUI(openSet()?.lang || state.language);
+    state.conjugation.mode = cui.modes[e.target.value] ? e.target.value : "ind";
+    const opts = cui.tenses[state.conjugation.mode];
     if (opts && !opts.some(([id]) => id === state.conjugation.tense)) state.conjugation.tense = opts[0][0];
     persist();
     syncConjugationControls();
@@ -2451,7 +2503,7 @@ settingsPop.addEventListener("change", (e) => {
     return;
   }
   if (e.target.id === "conj-tense") {
-    const opts = TENSE_OPTIONS[state.conjugation.mode];
+    const opts = conjUI(openSet()?.lang || state.language).tenses[state.conjugation.mode];
     state.conjugation.tense = e.target.value || opts?.[0]?.[0] || "prs";
     persist();
     refreshConjugation();

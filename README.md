@@ -61,6 +61,7 @@ docker compose up --build
 | `OPENROUTER_MAX_ATTEMPTS` | `3` | Max models tried per generate |
 | `DICT_PATH` | `data/spa-deu.json` | Primary dictionary JSON (drives conjugation too) |
 | `DICT_DIR` | `data/dict` | Extra dictionaries: every `*.json` loads by its own `sourceLang` |
+| `CONJ_DIR` | `data/conj` | Extra conjugation tables: every `*.json` loads by its own `sourceLang` |
 | `SHARED_DIR` | `data/shared` | Published shareable sets |
 | `ACCOUNTS_DIR` | `data/accounts` | SQLite database (`vocab.db`): accounts, sessions, usage counters |
 | `ADMIN_PASSWORD` | — | Enables `/admin` (HTTP Basic auth, any user name) |
@@ -156,6 +157,24 @@ go run ./cmd/convertconj \
 ```
 
 Do not commit the raw JSONL (see `.gitignore`). See `data/LICENSE.conjugation`.
+
+`data/conj/ita-conj.json` is built the same way from the Kaikki.org Italian
+verb extract, filtered to `data/dict/ita-deu.json` headwords. Rebuild:
+
+```bash
+curl -L -o kaikki-it-verbs.jsonl.gz \
+  https://kaikki.org/dictionary/Italian/pos-verb/kaikki.org-dictionary-Italian-by-pos-verb.jsonl.gz
+
+go run ./cmd/convertconj \
+  -src it \
+  -in kaikki-it-verbs.jsonl.gz \
+  -dict data/dict/ita-deu.json \
+  -out data/conj/ita-conj.json
+```
+
+The Italian table uses the passato remoto (`historic`+`past` tags) for the
+`pfv` tense and a single imperfect subjunctive (`ipfv`); reflexive verbs
+(`lavarsi`) are excluded.
 
 UniMorph TSV remains supported via `-format unimorph` but lacks common irregulars (querer, tener, venir, …).
 

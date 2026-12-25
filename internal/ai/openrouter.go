@@ -340,17 +340,18 @@ func buildPrompt(req GenerateRequest) string {
 	var prompt string
 	level := difficultyInstruction(req.Kind, req.Difficulty)
 	if req.Kind == KindConjugation {
+		endings, reflexive := verbPromptBits(req.SourceLang)
 		prompt = fmt.Sprintf(`You are a vocabulary list generator for language learners.
 Topic: %q
 Produce exactly %d useful %s verbs related to that topic.
-Every item must be one verb in the infinitive (citation form ending in -ar, -er, or -ir). No nouns, no adjectives, no phrases, and no conjugated forms.
-Do not attach reflexive pronouns (enviar, not enviarse).
+Every item must be one verb in the infinitive (citation form ending in %s). No nouns, no adjectives, no phrases, and no conjugated forms.
+Do not attach reflexive pronouns (%s).
 %s
 
 Respond with ONLY a JSON array of objects, no markdown, no commentary. Schema:
 [{"lemma":"...","pos":"v"}]
 - lemma: %s infinitive
-- pos: always v`, req.Topic, req.Count, lang, level, lang)
+- pos: always v`, req.Topic, req.Count, lang, endings, reflexive, level, lang)
 	} else {
 		prompt = fmt.Sprintf(`You are a vocabulary list generator for language learners.
 Topic: %q
@@ -394,6 +395,17 @@ func difficultyInstruction(kind, difficulty string) string {
 			return "Choose useful verbs at an intermediate level: common enough to study, beyond the most basic beginner verbs, and not rare, technical, or literary."
 		}
 		return "Choose useful words at an intermediate level: common enough to study, beyond the most basic beginner words, and not rare, technical, or literary."
+	}
+}
+
+// verbPromptBits returns the infinitive endings and a bare-vs-reflexive
+// example for the conjugation prompt, per source language.
+func verbPromptBits(code string) (endings, reflexive string) {
+	switch strings.ToLower(code) {
+	case "it", "ita", "italian":
+		return "-are, -ere, or -ire", "lavare, not lavarsi"
+	default:
+		return "-ar, -er, or -ir", "enviar, not enviarse"
 	}
 }
 
