@@ -358,13 +358,13 @@ Produce exactly %d useful %s lemmas (base forms) related to that topic.
 %s
 Each lemma must be a single dictionary headword in citation form: singular noun, infinitive verb, or base adjective. No phrases and no inflected forms.
 Include a mix of nouns (with gender when known), verbs (infinitive), and adjectives when natural.
-
+%s
 Respond with ONLY a JSON array of objects, no markdown, no commentary. Schema:
 [{"lemma":"...","translation":"...","gender":"m|f|n|","pos":"n|v|adj|adv"}]
 - lemma: word in %s
 - translation: best German gloss for this topic (single word or short phrase)
 - gender: only for nouns; omit or empty otherwise
-- pos: part of speech`, req.Topic, req.Count, lang, level, lang)
+- pos: part of speech`, req.Topic, req.Count, lang, level, scriptNote(req.SourceLang), lang)
 	}
 	if len(req.Exclude) > 0 {
 		prompt += "\nDo not include any of these lemmas: " + strings.Join(req.Exclude, ", ")
@@ -403,8 +403,22 @@ func langName(code string) string {
 		return "Spanish"
 	case "de", "deu", "german":
 		return "German"
+	case "am", "amh", "amharic":
+		return "Amharic"
 	default:
 		return code
+	}
+}
+
+// scriptNote warns the model when the source language does not use a Latin
+// script; without it lemmas tend to arrive transliterated and never match a
+// native-script dictionary.
+func scriptNote(code string) string {
+	switch strings.ToLower(code) {
+	case "am", "amh", "amharic":
+		return "Write each lemma in Ethiopic script (fidäl), never romanized/transliterated.\n"
+	default:
+		return ""
 	}
 }
 

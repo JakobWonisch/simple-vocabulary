@@ -31,6 +31,29 @@ func main() {
 	}
 	log.Printf("dictionary loaded: %d entries (%s→%s)", dict.Size(), dict.SourceLang, dict.TargetLang)
 
+	// Extra languages: every *.json under DICT_DIR loads by its own
+	// sourceLang; the primary DICT_PATH language wins on a collision.
+	extraDicts := map[string]*dictionary.Dictionary{}
+	dictDir := envOr("DICT_DIR", filepath.Join(root, "data", "dict"))
+	if paths, _ := filepath.Glob(filepath.Join(dictDir, "*.json")); len(paths) > 0 {
+		for _, p := range paths {
+			extra, err := dictionary.LoadJSON(p)
+			if err != nil {
+				log.Fatalf("load dictionary %s: %v", p, err)
+			}
+			if extra.SourceLang == dict.SourceLang {
+				log.Printf("dictionary %s ignored: language %q already loaded", p, extra.SourceLang)
+				continue
+			}
+			if _, dup := extraDicts[extra.SourceLang]; dup {
+				log.Printf("dictionary %s ignored: language %q already loaded", p, extra.SourceLang)
+				continue
+			}
+			extraDicts[extra.SourceLang] = extra
+			log.Printf("dictionary loaded: %d entries (%s→%s) from %s", extra.Size(), extra.SourceLang, extra.TargetLang, p)
+		}
+	}
+
 	conj, err := conjugation.LoadJSON(conjPath)
 	if err != nil {
 		log.Fatalf("load conjugations: %v", err)
@@ -70,6 +93,9 @@ func main() {
 	}
 
 	srv := api.New(dict, provider, webDir)
+	for lang, extra := range extraDicts {
+		srv.Dicts[lang] = extra
+	}
 	srv.Conj = conj
 	srv.InitialPath = initialPath
 	srv.Shared = shareStore

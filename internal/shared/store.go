@@ -38,6 +38,8 @@ type Card struct {
 	Translations  []string               `json:"translations,omitempty"`
 	POS           string                 `json:"pos,omitempty"`
 	FoundInDict   bool                   `json:"foundInDict"`
+	Roman         string                 `json:"roman,omitempty"`
+	Phonetic      string                 `json:"phonetic,omitempty"`
 	Paradigm      *conjugation.Paradigm  `json:"paradigm,omitempty"`
 }
 
@@ -46,6 +48,7 @@ type Set struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	Kind        string `json:"kind"`
+	Lang        string `json:"lang,omitempty"`
 	Difficulty  string `json:"difficulty,omitempty"`
 	CreatedAt   string `json:"createdAt,omitempty"`
 	PublishedAt string `json:"publishedAt"`
@@ -214,6 +217,8 @@ func Sanitize(raw Set) (Set, error) {
 			Translations:  translations,
 			POS:           clipWord(c.POS),
 			FoundInDict:   c.FoundInDict,
+			Roman:         clipWord(c.Roman),
+			Phonetic:      clipWord(c.Phonetic),
 			Paradigm:      paradigm,
 		})
 	}
@@ -225,6 +230,7 @@ func Sanitize(raw Set) (Set, error) {
 		ID:         id,
 		Title:      title,
 		Kind:       kind,
+		Lang:       strings.TrimSpace(raw.Lang),
 		Difficulty: difficulty,
 		CreatedAt:  strings.TrimSpace(raw.CreatedAt),
 		Cards:      cards,

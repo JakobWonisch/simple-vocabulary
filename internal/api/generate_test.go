@@ -112,7 +112,7 @@ func TestGenerateRefillsFromSpareRequest(t *testing.T) {
 	}}
 	srv := New(testDict(t), stub, t.TempDir())
 
-	cards, _, err := srv.dictionaryCards(context.Background(), "home", 3, ai.DifficultyMedium)
+	cards, _, err := srv.dictionaryCards(context.Background(), srv.Dict, "home", 3, ai.DifficultyMedium)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestGenerateFailsWhenDictionaryCannotFillSet(t *testing.T) {
 	stub := &scriptedAI{batches: [][]ai.WordSuggestion{misses, misses, misses}}
 	srv := New(testDict(t), stub, t.TempDir())
 
-	_, _, err := srv.dictionaryCards(context.Background(), "nowhere", 2, "")
+	_, _, err := srv.dictionaryCards(context.Background(), srv.Dict, "nowhere", 2, "")
 	if err != errNotEnoughMatches {
 		t.Fatalf("err %v", err)
 	}

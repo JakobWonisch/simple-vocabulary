@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +36,10 @@ var errNotEnoughMatches = errors.New("not enough dictionary matches")
 
 // Server hosts the API and static frontend.
 type Server struct {
-	Dict      *dictionary.Dictionary
+	Dict *dictionary.Dictionary
+	// Dicts holds every loaded dictionary keyed by its source language
+	// (e.g. "es", "am"). Dict is the primary/default language.
+	Dicts     map[string]*dictionary.Dictionary
 	Conj      *conjugation.Table
 	AI        ai.Provider
 	Shared    *shared.Store
@@ -51,8 +55,22 @@ type Server struct {
 
 func New(dict *dictionary.Dictionary, provider ai.Provider, webDir string) *Server {
 	s := &Server{Dict: dict, AI: provider, WebDir: webDir, mux: http.NewServeMux()}
+	s.Dicts = map[string]*dictionary.Dictionary{dict.SourceLang: dict}
 	s.routes()
 	return s
+}
+
+// dictFor resolves the dictionary for a language code. An empty code picks
+// the primary dictionary; unknown codes return nil.
+func (s *Server) dictFor(lang string) *dictionary.Dictionary {
+	lang = strings.TrimSpace(strings.ToLower(lang))
+	if lang == "" {
+		return s.Dict
+	}
+	if d, ok := s.Dicts[lang]; ok {
+		return d
+	}
+	return nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -61,6 +79,7 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/langs", s.handleLangs)
 	s.mux.HandleFunc("GET /api/dict/lookup", s.handleLookup)
 	s.mux.HandleFunc("GET /api/dict/search", s.handleSearch)
 	s.mux.HandleFunc("POST /api/conj/paradigms", s.handleConjParadigms)
@@ -113,8 +132,33 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"dictionary": s.Dict.Size(),
 		"sourceLang": s.Dict.SourceLang,
 		"targetLang": s.Dict.TargetLang,
+		"languages":  s.languages(),
 		"ai":         aiName,
 	})
+}
+
+// languages describes the loaded dictionaries for the language switcher.
+// Conjugation is reported only for the primary dictionary: the conjugation
+// table belongs to it.
+func (s *Server) languages() []map[string]any {
+	langs := make([]map[string]any, 0, len(s.Dicts))
+	for code, d := range s.Dicts {
+		langs = append(langs, map[string]any{
+			"code":        code,
+			"sourceLang":  d.SourceLang,
+			"targetLang":  d.TargetLang,
+			"entries":     d.Size(),
+			"conjugation": d == s.Dict && s.Conj != nil,
+		})
+	}
+	sort.Slice(langs, func(i, j int) bool {
+		return langs[i]["code"].(string) < langs[j]["code"].(string)
+	})
+	return langs
+}
+
+func (s *Server) handleLangs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"languages": s.languages()})
 }
 
 func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request) {
@@ -123,15 +167,20 @@ func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing q")
 		return
 	}
+	d := s.dictFor(r.URL.Query().Get("lang"))
+	if d == nil {
+		writeError(w, http.StatusNotFound, "unknown language")
+		return
+	}
 	dir := r.URL.Query().Get("dir")
 	var (
 		entry dictionary.Entry
 		ok    bool
 	)
-	if dir == "de-es" {
-		entry, ok = s.Dict.LookupReverse(q)
+	if dir == d.TargetLang+"-"+d.SourceLang {
+		entry, ok = d.LookupReverse(q)
 	} else {
-		entry, ok = s.Dict.Lookup(q)
+		entry, ok = d.Lookup(q)
 	}
 	if !ok {
 		writeError(w, http.StatusNotFound, "not found")
@@ -155,6 +204,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "kind must be vocab or conjugation")
 		return
 	}
+	d := s.dictFor(r.URL.Query().Get("lang"))
+	if d == nil {
+		writeError(w, http.StatusNotFound, "unknown language")
+		return
+	}
 	limit := defaultSearchLimit
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -173,11 +227,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if kind == ai.KindConjugation {
-		if s.Conj == nil {
-			writeError(w, http.StatusServiceUnavailable, "conjugation data is not loaded")
+		if s.Conj == nil || d != s.Dict {
+			writeError(w, http.StatusServiceUnavailable, "conjugation data is not loaded for this language")
 			return
 		}
-		cards := s.Dict.Search(q, limit, func(card dictionary.Card) bool {
+		cards := d.Search(q, limit, func(card dictionary.Card) bool {
 			_, ok := s.Conj.Lookup(card.Source)
 			return ok
 		})
@@ -194,7 +248,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"results": s.Dict.Search(q, limit, nil),
+		"results": d.Search(q, limit, nil),
 	})
 }
 
@@ -238,6 +292,7 @@ type generateRequest struct {
 	Count      int    `json:"count"`
 	Kind       string `json:"kind"`
 	Difficulty string `json:"difficulty"`
+	Lang       string `json:"lang"`
 }
 
 // conjugationCard is a dictionary verb plus the paradigm the study view quizzes.
@@ -268,11 +323,17 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		body.Count = 100
 	}
 
+	d := s.dictFor(body.Lang)
+	if d == nil {
+		writeError(w, http.StatusNotFound, "unknown language")
+		return
+	}
+
 	kind := ""
 	if body.Kind == ai.KindConjugation {
 		kind = ai.KindConjugation
-		if s.Conj == nil {
-			writeError(w, http.StatusServiceUnavailable, "conjugation data is not loaded")
+		if s.Conj == nil || d != s.Dict {
+			writeError(w, http.StatusServiceUnavailable, "conjugation data is not loaded for this language")
 			return
 		}
 	} else if body.Kind != "" && body.Kind != "vocab" {
@@ -292,9 +353,9 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		err       error
 	)
 	if kind == ai.KindConjugation {
-		cards, suggested, err = s.conjugationCards(r.Context(), body.Topic, body.Count, difficulty)
+		cards, suggested, err = s.conjugationCards(r.Context(), d, body.Topic, body.Count, difficulty)
 	} else {
-		cards, suggested, err = s.dictionaryCards(r.Context(), body.Topic, body.Count, difficulty)
+		cards, suggested, err = s.dictionaryCards(r.Context(), d, body.Topic, body.Count, difficulty)
 	}
 	if err != nil {
 		log.Printf("generate: %v", err)
@@ -387,12 +448,12 @@ func (s *Server) handleShareGet(w http.ResponseWriter, r *http.Request) {
 // dictionaryCards asks the model for more lemmas than the set needs, keeps only
 // dictionary headwords, and uses the spare suggestions to replace misses.
 // Follow-up requests use the same spare when one batch cannot fill the set.
-func (s *Server) dictionaryCards(ctx context.Context, topic string, want int, difficulty string) ([]dictionary.Card, int, error) {
-	return s.fill(ctx, topic, want, "", difficulty, func(dictionary.Card) bool { return true })
+func (s *Server) dictionaryCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string) ([]dictionary.Card, int, error) {
+	return s.fill(ctx, d, topic, want, "", difficulty, func(dictionary.Card) bool { return true })
 }
 
-func (s *Server) conjugationCards(ctx context.Context, topic string, want int, difficulty string) ([]conjugationCard, int, error) {
-	raw, suggested, err := s.fill(ctx, topic, want, ai.KindConjugation, difficulty, func(card dictionary.Card) bool {
+func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string) ([]conjugationCard, int, error) {
+	raw, suggested, err := s.fill(ctx, d, topic, want, ai.KindConjugation, difficulty, func(card dictionary.Card) bool {
 		if s.Conj == nil {
 			return false
 		}
@@ -416,7 +477,7 @@ func (s *Server) conjugationCards(ctx context.Context, topic string, want int, d
 	return cards, suggested, nil
 }
 
-func (s *Server) fill(ctx context.Context, topic string, want int, kind, difficulty string, keep func(dictionary.Card) bool) ([]dictionary.Card, int, error) {
+func (s *Server) fill(ctx context.Context, d *dictionary.Dictionary, topic string, want int, kind, difficulty string, keep func(dictionary.Card) bool) ([]dictionary.Card, int, error) {
 	cards := make([]dictionary.Card, 0, want)
 	seen := map[string]struct{}{}
 	var exclude []string
@@ -427,8 +488,8 @@ func (s *Server) fill(ctx context.Context, topic string, want int, kind, difficu
 		batch, err := s.AI.GenerateVocabulary(ctx, ai.GenerateRequest{
 			Topic:      topic,
 			Count:      ask,
-			SourceLang: s.Dict.SourceLang,
-			TargetLang: s.Dict.TargetLang,
+			SourceLang: d.SourceLang,
+			TargetLang: d.TargetLang,
 			Exclude:    exclude,
 			Kind:       kind,
 			Difficulty: difficulty,
@@ -451,7 +512,7 @@ func (s *Server) fill(ctx context.Context, topic string, want int, kind, difficu
 			})
 		}
 
-		for _, card := range s.Dict.EnrichLemmaGlosses(pairs) {
+		for _, card := range d.EnrichLemmaGlosses(pairs) {
 			if !keep(card) {
 				continue
 			}
