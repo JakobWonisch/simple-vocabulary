@@ -16,20 +16,36 @@ import (
 )
 
 type file struct {
-	Source  string                          `json:"source"`
-	License string                          `json:"license"`
-	Verbs   map[string]conjugation.Paradigm `json:"verbs"`
+	Source     string                          `json:"source"`
+	SourceLang string                          `json:"sourceLang,omitempty"`
+	License    string                          `json:"license"`
+	Verbs      map[string]conjugation.Paradigm `json:"verbs"`
+}
+
+// langLabel names the source languages convertconj knows; the raw code is
+// written when a language is missing here.
+func langLabel(code string) string {
+	switch code {
+	case "es":
+		return "Spanish"
+	case "it":
+		return "Italian"
+	default:
+		return code
+	}
 }
 
 func main() {
-	inPath := flag.String("in", "", "Kaikki Spanish verb JSONL (.jsonl or .jsonl.gz), or UniMorph TSV")
+	inPath := flag.String("in", "", "Kaikki verb JSONL (.jsonl or .jsonl.gz), or UniMorph TSV")
 	format := flag.String("format", "kaikki", "input format: kaikki (default) or unimorph")
+	srcLang := flag.String("src", "es", "source language code: es, it — drives language-specific parsing")
 	dictPath := flag.String("dict", "", "optional spa-deu.json; keep only verbs that are dictionary headwords")
 	outPath := flag.String("out", "", "compact JSON output")
 	flag.Parse()
 	if *inPath == "" || *outPath == "" {
 		fmt.Fprintln(os.Stderr, "usage: convertconj -in kaikki.org-dictionary-Spanish-by-pos-verb.jsonl.gz -dict data/spa-deu.json -out data/spa-conj.json")
 		fmt.Fprintln(os.Stderr, "       convertconj -format unimorph -in spa -dict data/spa-deu.json -out data/spa-conj.json")
+		fmt.Fprintln(os.Stderr, "       convertconj -src it -in kaikki.org-dictionary-Italian-by-pos-verb.jsonl.gz -dict data/dict/ita-deu.json -out data/ita-conj.json")
 		os.Exit(1)
 	}
 
@@ -43,12 +59,12 @@ func main() {
 	var source, license string
 	switch strings.ToLower(strings.TrimSpace(*format)) {
 	case "kaikki", "wiktextract":
-		parsed, err = conjugation.ParseKaikki(rc)
-		source = "Kaikki.org Spanish verbs (Wiktextract extract of English Wiktionary). See data/LICENSE.conjugation."
+		parsed, err = conjugation.ParseKaikkiLang(rc, *srcLang)
+		source = fmt.Sprintf("Kaikki.org %s verbs (Wiktextract extract of English Wiktionary). See data/LICENSE.conjugation.", langLabel(*srcLang))
 		license = "CC BY-SA 4.0"
 	case "unimorph":
 		parsed, err = conjugation.ParseUniMorph(rc)
-		source = "UniMorph Spanish (unimorph/spa), from English Wiktionary. See data/LICENSE.conjugation."
+		source = fmt.Sprintf("UniMorph %s, from English Wiktionary. See data/LICENSE.conjugation.", langLabel(*srcLang))
 		license = "CC BY-SA 3.0"
 	default:
 		fatal(fmt.Errorf("unknown -format %q (want kaikki or unimorph)", *format))
@@ -85,9 +101,10 @@ func main() {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(file{
-		Source:  source,
-		License: license,
-		Verbs:   verbs,
+		Source:     source,
+		SourceLang: *srcLang,
+		License:    license,
+		Verbs:      verbs,
 	}); err != nil {
 		fatal(err)
 	}

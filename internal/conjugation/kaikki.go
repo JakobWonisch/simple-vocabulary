@@ -37,6 +37,16 @@ type kaikkiForm struct {
 // multiword verbs are skipped). When tú and vos spellings share a slot,
 // tuteo wins via better().
 func ParseKaikki(r io.Reader) (map[string]Paradigm, error) {
+	return ParseKaikkiLang(r, "es")
+}
+
+// ParseKaikkiLang is ParseKaikki parameterized by language ("es" or "it").
+// Italian tables tag the passato remoto as historic+past, carry a single
+// imperfect subjunctive (mapped to sbjv "ipfv"), sometimes leave the present
+// subjunctive untagged, and mark stress on every form with accents — those
+// are stripped back to plain orthography, keeping only word-final accents
+// (parlerò, città, è).
+func ParseKaikkiLang(r io.Reader, lang string) (map[string]Paradigm, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	drafts := map[string]*verbDraft{}
@@ -50,17 +60,23 @@ func ParseKaikki(r io.Reader) (map[string]Paradigm, error) {
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			return nil, err
 		}
-		lemma, ok := kaikkiLemma(entry)
+		lemma, ok := kaikkiLemma(entry, lang)
 		if !ok {
 			continue
 		}
 		d := drafts[lemma]
 		if d == nil {
 			d = newVerbDraft()
+			if lang == "it" {
+				// Variant forms (parlerèbbe/parlerébbe, sii/sia, sono/sò)
+				// share a slot and register tags are unreliable, so the
+				// first — canonical — form listed wins.
+				d.pick = keepFirst
+			}
 			drafts[lemma] = d
 		}
 		for _, fr := range entry.Forms {
-			applyKaikkiForm(d, fr.Form, fr.Tags)
+			applyKaikkiForm(d, fr.Form, fr.Tags, lang)
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -82,18 +98,18 @@ func ParseWiktextract(r io.Reader) (map[string]Paradigm, error) {
 	return ParseKaikki(r)
 }
 
-func kaikkiLemma(entry kaikkiEntry) (string, bool) {
+func kaikkiLemma(entry kaikkiEntry, lang string) (string, bool) {
 	if entry.POS != "" && entry.POS != "verb" {
 		return "", false
 	}
-	if entry.LangCode != "" && entry.LangCode != "es" {
+	if entry.LangCode != "" && entry.LangCode != lang {
 		return "", false
 	}
 	lemma := normalize(entry.Word)
 	if lemma == "" || strings.Contains(lemma, " ") {
 		return "", false
 	}
-	if !looksLikeInfinitive(lemma) {
+	if !looksLikeInfinitive(lemma, lang) {
 		return "", false
 	}
 	if kaikkiFormOfOnly(entry.Senses) {
@@ -105,7 +121,12 @@ func kaikkiLemma(entry kaikkiEntry) (string, bool) {
 	return lemma, true
 }
 
-func looksLikeInfinitive(s string) bool {
+func looksLikeInfinitive(s, lang string) bool {
+	if lang == "it" {
+		// -are/-ere/-ire plus the contracted -rre forms (trarre, produrre);
+		// -si reflexive infinitives (lavarsi) end in si and stay excluded.
+		return strings.HasSuffix(s, "re")
+	}
 	for _, suf := range []string{"ar", "er", "ir", "ár", "ér", "ír"} {
 		if strings.HasSuffix(s, suf) {
 			return true
@@ -135,9 +156,12 @@ func kaikkiHasConjugationTable(forms []kaikkiForm) bool {
 	return false
 }
 
-func applyKaikkiForm(d *verbDraft, form string, tags []string) {
-	form = strings.TrimSpace(form)
+func applyKaikkiForm(d *verbDraft, form string, tags []string, lang string) {
+	form = stripStressMarks(strings.TrimSpace(form), lang)
 	if form == "" || form == "-" || strings.Contains(form, " ") {
+		return
+	}
+	if lang == "it" && hasAnyTag(tags, itRegisterTags) {
 		return
 	}
 	if tagHas(tags, "combined-form") || tagHas(tags, "with-clitic") {
@@ -158,7 +182,7 @@ func applyKaikkiForm(d *verbDraft, form string, tags []string) {
 		if tagHas(tags, "dative") || tagHas(tags, "accusative") {
 			return
 		}
-		d.ger = better(d.ger, form)
+		d.ger = d.pick(d.ger, form)
 		return
 	}
 
@@ -167,11 +191,11 @@ func applyKaikkiForm(d *verbDraft, form string, tags []string) {
 			return
 		}
 		// Masculine singular, or ungendered head-table "past participle".
-		d.ptcp = better(d.ptcp, form)
+		d.ptcp = d.pick(d.ptcp, form)
 		return
 	}
 
-	b, ok := kaikkiBundle(tags)
+	b, ok := kaikkiBundle(tags, lang)
 	if !ok {
 		return
 	}
@@ -179,10 +203,37 @@ func applyKaikkiForm(d *verbDraft, form string, tags []string) {
 	if !ok {
 		return
 	}
-	d.row(b).set(slot, form, fallback)
+	d.row(b).set(slot, form, fallback, d.pick)
 }
 
-func kaikkiBundle(tags []string) (bundle, bool) {
+// itRegisterTags mark secondary or deprecated Italian variants (sò, semo,
+// sarìa, siète); the standard form always wins the slot.
+var itRegisterTags = map[string]bool{
+	"archaic": true, "obsolete": true, "dated": true, "rare": true,
+	"literary": true, "poetic": true, "regional": true, "dialectal": true,
+	"nonstandard": true, "colloquial": true, "alternative": true,
+	"apocopic": true, "traditional": true, "error-unrecognized-form": true,
+}
+
+func hasAnyTag(tags []string, want map[string]bool) bool {
+	for _, t := range tags {
+		if want[strings.ToLower(t)] {
+			return true
+		}
+	}
+	return false
+}
+
+// keepFirst keeps the first form seen for a slot (Italian variant order is
+// canonical-first, so no scoring is needed).
+func keepFirst(current, next string) string {
+	if current != "" {
+		return current
+	}
+	return next
+}
+
+func kaikkiBundle(tags []string, lang string) (bundle, bool) {
 	if tagHas(tags, "imperative") {
 		if tagHas(tags, "negative") {
 			return bundle{group: "nimp"}, true
@@ -199,10 +250,18 @@ func kaikkiBundle(tags []string) (bundle, bool) {
 			if tagHas(tags, "imperfect-se") {
 				return bundle{group: "sbjv", tense: "se"}, true
 			}
+			if lang == "it" {
+				// Congiuntivo imperfetto: Italian has a single past
+				// subjunctive, not the Spanish -ra/-se split.
+				return bundle{group: "sbjv", tense: "ipfv"}, true
+			}
 			return bundle{group: "sbjv", tense: "ra"}, true
-		default:
-			return bundle{}, false
+		case lang == "it":
+			// Some Italian tables (essere, avere) carry no tense tag on
+			// the present subjunctive forms.
+			return bundle{group: "sbjv", tense: "prs"}, true
 		}
+		return bundle{}, false
 	}
 	if tagHas(tags, "conditional") {
 		return bundle{group: "ind", tense: "cond"}, true
@@ -215,11 +274,37 @@ func kaikkiBundle(tags []string) (bundle, bool) {
 			return bundle{group: "ind", tense: "ipfv"}, true
 		case tagHas(tags, "preterite"):
 			return bundle{group: "ind", tense: "pfv"}, true
+		case lang == "it" && tagHas(tags, "historic") && tagHas(tags, "past"):
+			// Passato remoto (parlai, andò, fu).
+			return bundle{group: "ind", tense: "pfv"}, true
 		case tagHas(tags, "future"):
 			return bundle{group: "ind", tense: "fut"}, true
 		}
 	}
 	return bundle{}, false
+}
+
+// stripStressMarks removes the stress accents kaikki puts on every Italian
+// form (parlàre, pàrlo, avèndo). Standard orthography accents only
+// word-final stressed vowels (parlerò, città, dà), so an accent survives
+// only when it is the last rune of the form.
+func stripStressMarks(s, lang string) string {
+	if lang != "it" || !strings.ContainsAny(s, "àèéìíòóù") {
+		return s
+	}
+	rs := []rune(s)
+	for i, r := range rs {
+		base, ok := italianStressFold[r]
+		if ok && i != len(rs)-1 {
+			rs[i] = base
+		}
+	}
+	return string(rs)
+}
+
+var italianStressFold = map[rune]rune{
+	'à': 'a', 'è': 'e', 'é': 'e', 'ì': 'i', 'í': 'i',
+	'ò': 'o', 'ó': 'o', 'ù': 'u',
 }
 
 func kaikkiPersonSlot(tags []string) (slot int, fallback, ok bool) {

@@ -81,6 +81,71 @@ func TestParseKaikkiCommonIrregulars(t *testing.T) {
 	}
 }
 
+func TestParseKaikkiItalian(t *testing.T) {
+	f, err := os.Open(filepath.Join("testdata", "kaikki_it_verbs_sample.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	got, err := ParseKaikkiLang(f, "it")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := got["parla"]; ok {
+		t.Fatal("form-of entry parla must not become a lemma")
+	}
+	if _, ok := got["lavarsi"]; ok {
+		t.Fatal("reflexive infinitive lavarsi stays excluded")
+	}
+
+	parlare := got["parlare"]
+	wantPrs := []string{"parlo", "parli", "parla", "parliamo", "parlate", "parlano"}
+	if strings.Join(parlare.Ind["prs"], ",") != strings.Join(wantPrs, ",") {
+		t.Fatalf("parlare present %v", parlare.Ind["prs"])
+	}
+	// Passato remoto lands in pfv via the historic+past tags.
+	if parlare.Ind["pfv"][0] != "parlai" || parlare.Ind["pfv"][2] != "parlò" {
+		t.Fatalf("parlare pfv %v", parlare.Ind["pfv"])
+	}
+	// Congiuntivo imperfetto is the single Italian past subjunctive.
+	if parlare.Sbjv["ipfv"][0] != "parlassi" || parlare.Sbjv["ipfv"][2] != "parlasse" {
+		t.Fatalf("parlare sbjv ipfv %v", parlare.Sbjv["ipfv"])
+	}
+	if parlare.Sbjv["prs"][0] != "parli" {
+		t.Fatalf("parlare sbjv prs %v", parlare.Sbjv["prs"])
+	}
+	if parlare.Ger != "parlando" || parlare.Ptcp != "parlato" {
+		t.Fatalf("parlare ger %q ptcp %q", parlare.Ger, parlare.Ptcp)
+	}
+	// Negative imperative second person is the infinitive (non parlare).
+	if parlare.Nimp[1] != "parlare" {
+		t.Fatalf("parlare nimp %v", parlare.Nimp)
+	}
+	// Word-final accents are real orthography and survive stripping.
+	if parlare.Ind["fut"][0] != "parlerò" || parlare.Ind["fut"][2] != "parlerà" {
+		t.Fatalf("parlare fut %v", parlare.Ind["fut"])
+	}
+	if parlare.Ind["cond"][0] != "parlerei" {
+		t.Fatalf("parlare cond %v", parlare.Ind["cond"])
+	}
+
+	essere := got["essere"]
+	if essere.Ind["prs"][0] != "sono" || essere.Ind["prs"][2] != "è" {
+		t.Fatalf("essere prs %v", essere.Ind["prs"])
+	}
+	if essere.Ind["pfv"][0] != "fui" || essere.Ind["pfv"][2] != "fù" {
+		t.Fatalf("essere pfv %v", essere.Ind["pfv"])
+	}
+	if essere.Sbjv["prs"][0] != "sia" || essere.Sbjv["ipfv"][0] != "fossi" {
+		t.Fatalf("essere sbjv %v / %v", essere.Sbjv["prs"], essere.Sbjv["ipfv"])
+	}
+	if essere.Ger != "essendo" || essere.Ptcp != "stato" {
+		t.Fatalf("essere ger %q ptcp %q", essere.Ger, essere.Ptcp)
+	}
+}
+
 func TestParseKaikkiEmpty(t *testing.T) {
 	got, err := ParseKaikki(strings.NewReader(""))
 	if err != nil {

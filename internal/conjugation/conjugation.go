@@ -63,8 +63,12 @@ func rowHasForm(row []string) bool {
 
 // Table is an in-memory lemma → paradigm map.
 type Table struct {
-	verbs map[string]Paradigm
-	bare  map[string]string
+	// SourceLang is the language code written into the paradigm file by
+	// convertconj ("es", "it"); empty for files built before the field
+	// existed.
+	SourceLang string
+	verbs      map[string]Paradigm
+	bare       map[string]string
 }
 
 // LoadJSON loads a compact paradigm file written by cmd/convertconj.
@@ -74,7 +78,8 @@ func LoadJSON(path string) (*Table, error) {
 		return nil, err
 	}
 	var raw struct {
-		Verbs map[string]Paradigm `json:"verbs"`
+		SourceLang string              `json:"sourceLang"`
+		Verbs      map[string]Paradigm `json:"verbs"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
@@ -82,7 +87,9 @@ func LoadJSON(path string) (*Table, error) {
 	if len(raw.Verbs) == 0 {
 		return nil, fmt.Errorf("conjugations %s have no verbs", path)
 	}
-	return New(raw.Verbs), nil
+	t := New(raw.Verbs)
+	t.SourceLang = raw.SourceLang
+	return t, nil
 }
 
 // New indexes paradigms by lowercase lemma.
@@ -187,11 +194,11 @@ func ParseUniMorph(r io.Reader) (map[string]Paradigm, error) {
 			drafts[lemma] = d
 		}
 		if feats == "V;V.CVB;PRS" {
-			d.ger = better(d.ger, form)
+			d.ger = d.pick(d.ger, form)
 			continue
 		}
 		if feats == "V;V.PTCP;PST;MASC;SG" {
-			d.ptcp = better(d.ptcp, form)
+			d.ptcp = d.pick(d.ptcp, form)
 			continue
 		}
 		b, ok := bundles[bundleKey(feats)]
@@ -202,7 +209,7 @@ func ParseUniMorph(r io.Reader) (map[string]Paradigm, error) {
 		if !ok {
 			continue
 		}
-		d.row(b).set(slot, form, fallback)
+		d.row(b).set(slot, form, fallback, d.pick)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
@@ -308,12 +315,16 @@ type verbDraft struct {
 	nimp *formRow
 	ger  string
 	ptcp string
+	// pick resolves competing spellings in one slot; better() for Spanish,
+	// keepFirst for Italian.
+	pick func(current, next string) string
 }
 
 func newVerbDraft() *verbDraft {
 	return &verbDraft{
 		ind:  map[string]*formRow{},
 		sbjv: map[string]*formRow{},
+		pick: better,
 	}
 }
 
@@ -378,23 +389,23 @@ type formRow struct {
 	ustedes string
 }
 
-func (r *formRow) set(slot int, form string, fallback bool) {
+func (r *formRow) set(slot int, form string, fallback bool, pick func(current, next string) string) {
 	if r == nil || form == "" {
 		return
 	}
 	if fallback {
 		switch slot {
 		case 2:
-			r.usted = better(r.usted, form)
+			r.usted = pick(r.usted, form)
 		case 5:
-			r.ustedes = better(r.ustedes, form)
+			r.ustedes = pick(r.ustedes, form)
 		}
 		return
 	}
 	if slot < 0 || slot >= PersonCount {
 		return
 	}
-	r.form[slot] = better(r.form[slot], form)
+	r.form[slot] = pick(r.form[slot], form)
 }
 
 func (r *formRow) forms() ([]string, bool) {
