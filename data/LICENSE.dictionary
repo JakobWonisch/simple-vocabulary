@@ -18,3 +18,24 @@ The Spanish–German dictionary data in spa-deu.json is derived from:
 Merge policy used by cmd/convertdict: FreeDict entries win on shared lemmas;
 WikDict contributes only lemmas FreeDict does not already contain. Affix rows
 (headwords starting or ending with "-") from WikDict are dropped.
+
+---
+
+The Amharic–German dictionary data in dict/amh-deu.json is derived from:
+
+1. Kaikki.org Amharic extract (Wiktextract / English Wiktionary), available from
+     https://kaikki.org/dictionary/Amharic/
+   License: Creative Commons Attribution-ShareAlike 4.0 International
+     https://creativecommons.org/licenses/by-sa/4.0/
+
+2. WikDict English→Deutsch (en-de), used only to translate the English glosses
+   into German, available from https://www.wikdict.com/
+   Download (SQLite):
+     https://download.wikdict.com/dictionaries/sqlite/2/en-de.sqlite3
+   License: Creative Commons Attribution-ShareAlike 3.0
+     https://creativecommons.org/licenses/by-sa/3.0/
+
+Conversion by cmd/convertdict (-format kaikki): entries keep the Kaikki English
+glosses (and scholarly romanization); up to five German glosses from the first
+en-de translation list are prepended when the English headword exists there.
+"phonetic" is generated here, not part of the source data.

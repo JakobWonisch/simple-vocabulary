@@ -20,6 +20,8 @@ type Entry struct {
 	POS          dictionary.PosTags `json:"pos,omitempty"`
 	Translations []string          `json:"translations"`
 	TargetGender string            `json:"targetGender,omitempty"`
+	Roman        string            `json:"roman,omitempty"`
+	Phonetic     string            `json:"phonetic,omitempty"`
 }
 
 type DictFile struct {
@@ -30,14 +32,19 @@ type DictFile struct {
 }
 
 func main() {
-	inPath := flag.String("in", "", "FreeDict spa-deu TEI (optional if -base is set)")
-	basePath := flag.String("base", "", "existing spa-deu.json to start from (optional if -in is set)")
+	inPath := flag.String("in", "", "input file: FreeDict spa-deu TEI, or kaikki JSONL with -format kaikki (optional if -base is set)")
+	basePath := flag.String("base", "", "existing dictionary json to start from (optional if -in is set)")
+	format := flag.String("format", "tei", "input format: tei | kaikki")
+	srcLang := flag.String("src", "es", "source language code")
+	tgtLang := flag.String("tgt", "de", "target language code")
 	wikdictPath := flag.String("wikdict", "", "optional WikDict es-de .sqlite3 / .tsv / .jsonl to merge")
-	outPath := flag.String("out", "", "output spa-deu.json")
+	enDePath := flag.String("ende", "", "optional WikDict en-de file to prepend German glosses (kaikki)")
+	outPath := flag.String("out", "", "output dictionary json")
 	flag.Parse()
 	if *outPath == "" {
 		fmt.Fprintln(os.Stderr, "usage: convertdict -in spa-deu.tei [-wikdict es-de.sqlite3] -out data/spa-deu.json")
 		fmt.Fprintln(os.Stderr, "       convertdict -base data/spa-deu.json -wikdict es-de.sqlite3 -out data/spa-deu.json")
+		fmt.Fprintln(os.Stderr, "       convertdict -format kaikki -src am -in kaikki-am.jsonl [-ende en-de.sqlite3] -out data/dict/amh-deu.json")
 		os.Exit(1)
 	}
 	if err := mustHaveSource(*inPath, *basePath); err != nil {
@@ -58,24 +65,38 @@ func main() {
 	}
 
 	if *inPath != "" {
-		f, err := os.Open(*inPath)
-		if err != nil {
-			fatal(err)
-		}
-		tei, err := parseTEI(f)
-		f.Close()
-		if err != nil {
-			fatal(err)
-		}
-		if *basePath == "" {
-			entries = tei
-		} else {
-			// TEI replaces/extends the base (FreeDict rebuild wins on shared keys).
-			for k, e := range tei {
+		switch *format {
+		case "kaikki":
+			kaikki, err := loadKaikki(*inPath)
+			if err != nil {
+				fatal(err)
+			}
+			for k, e := range kaikki {
 				entries[k] = e
 			}
+			fromWikdict = true // kaikki extracts Wiktionary: same CC BY-SA terms
+		case "tei":
+			f, err := os.Open(*inPath)
+			if err != nil {
+				fatal(err)
+			}
+			tei, err := parseTEI(f)
+			f.Close()
+			if err != nil {
+				fatal(err)
+			}
+			if *basePath == "" {
+				entries = tei
+			} else {
+				// TEI replaces/extends the base (FreeDict rebuild wins on shared keys).
+				for k, e := range tei {
+					entries[k] = e
+				}
+			}
+			fromFreeDict = true
+		default:
+			fatal(fmt.Errorf("unknown format %q", *format))
 		}
-		fromFreeDict = true
 	}
 
 	if *wikdictPath != "" {
@@ -88,10 +109,20 @@ func main() {
 		fmt.Printf("wikdict: +%d lemmas (%d rows skipped/existing)\n", added, skipped)
 	}
 
+	if *enDePath != "" {
+		rows, err := loadWikdict(*enDePath)
+		if err != nil {
+			fatal(err)
+		}
+		enriched := enrichWithGerman(entries, wikdictEnDe(rows))
+		fromWikdict = true
+		fmt.Printf("ende: %d lemmas got German glosses\n", enriched)
+	}
+
 	dict := DictFile{
-		SourceLang: "es",
-		TargetLang: "de",
-		License:    licenseFor(fromFreeDict, fromWikdict),
+		SourceLang: *srcLang,
+		TargetLang: *tgtLang,
+		License:    licenseFor(*srcLang, *tgtLang, fromFreeDict, fromWikdict),
 		Entries:    entries,
 	}
 
@@ -276,13 +307,18 @@ func mergePOS(dst dictionary.PosTags, add ...string) dictionary.PosTags {
 func uniqAppend(dst []string, add ...string) []string {
 	seen := map[string]struct{}{}
 	for _, s := range dst {
-		seen[s] = struct{}{}
+		seen[strings.ToLower(strings.TrimSpace(s))] = struct{}{}
 	}
 	for _, s := range add {
-		if _, ok := seen[s]; ok {
+		s = strings.TrimSpace(s)
+		key := strings.ToLower(s)
+		if s == "" {
 			continue
 		}
-		seen[s] = struct{}{}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
 		dst = append(dst, s)
 	}
 	return dst

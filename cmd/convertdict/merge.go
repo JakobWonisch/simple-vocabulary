@@ -65,14 +65,15 @@ func loadBaseJSON(path string) (map[string]Entry, DictFile, error) {
 	return out, raw, nil
 }
 
-func licenseFor(freedict, wikdict bool) string {
+func licenseFor(src, tgt string, freedict, wikdict bool) string {
+	pair := src + "-" + tgt
 	switch {
 	case freedict && wikdict:
-		return "FreeDict spa-deu + WikDict es-de — see data/LICENSE.dictionary"
+		return "FreeDict " + pair + " + Wiktionary data — see data/LICENSE.dictionary"
 	case wikdict:
-		return "WikDict es-de — see data/LICENSE.dictionary"
+		return "Wiktionary data (kaikki.org / WikDict) — see data/LICENSE.dictionary"
 	default:
-		return "FreeDict spa-deu — see data/LICENSE.dictionary"
+		return "FreeDict " + pair + " — see data/LICENSE.dictionary"
 	}
 }
 

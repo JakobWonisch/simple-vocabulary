@@ -30,3 +30,7 @@ spa.gz
 /kaikki*.jsonl.gz
 **/kaikki.org-dictionary-*.jsonl
 **/kaikki.org-dictionary-*.jsonl.gz
+en-de.sqlite3
+en-de.sqlite3.gz
+kaikki-am.jsonl
+kaikki-am.jsonl.gz
