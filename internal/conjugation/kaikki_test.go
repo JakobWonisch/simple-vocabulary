@@ -135,7 +135,7 @@ func TestParseKaikkiItalian(t *testing.T) {
 	if essere.Ind["prs"][0] != "sono" || essere.Ind["prs"][2] != "è" {
 		t.Fatalf("essere prs %v", essere.Ind["prs"])
 	}
-	if essere.Ind["pfv"][0] != "fui" || essere.Ind["pfv"][2] != "fù" {
+	if essere.Ind["pfv"][0] != "fui" || essere.Ind["pfv"][2] != "fu" {
 		t.Fatalf("essere pfv %v", essere.Ind["pfv"])
 	}
 	if essere.Sbjv["prs"][0] != "sia" || essere.Sbjv["ipfv"][0] != "fossi" {

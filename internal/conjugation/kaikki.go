@@ -44,8 +44,8 @@ func ParseKaikki(r io.Reader) (map[string]Paradigm, error) {
 // Italian tables tag the passato remoto as historic+past, carry a single
 // imperfect subjunctive (mapped to sbjv "ipfv"), sometimes leave the present
 // subjunctive untagged, and mark stress on every form with accents — those
-// are stripped back to plain orthography, keeping only word-final accents
-// (parlerò, città, è).
+// are stripped back to plain orthography (parlerò and è keep theirs, hò and
+// fù lose theirs).
 func ParseKaikkiLang(r io.Reader, lang string) (map[string]Paradigm, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -286,20 +286,61 @@ func kaikkiBundle(tags []string, lang string) (bundle, bool) {
 
 // stripStressMarks removes the stress accents kaikki puts on every Italian
 // form (parlàre, pàrlo, avèndo). Standard orthography accents only
-// word-final stressed vowels (parlerò, città, dà), so an accent survives
-// only when it is the last rune of the form.
+// word-final stressed vowels in polysyllables (parlerò, città) plus a few
+// disambiguating monosyllables (è, dà, può); facultative accents on other
+// monosyllables (hò, và, fù, stà) are dropped.
 func stripStressMarks(s, lang string) string {
 	if lang != "it" || !strings.ContainsAny(s, "àèéìíòóù") {
 		return s
 	}
+	if italianKeepAccent[s] {
+		return s
+	}
 	rs := []rune(s)
+	poly := italianVowelRuns(rs) > 1
 	for i, r := range rs {
 		base, ok := italianStressFold[r]
-		if ok && i != len(rs)-1 {
-			rs[i] = base
+		if !ok {
+			continue
 		}
+		if poly && i == len(rs)-1 {
+			continue
+		}
+		rs[i] = base
 	}
 	return string(rs)
+}
+
+// italianKeepAccent lists monosyllabic forms whose written accent standard
+// orthography keeps: è, dà, può, and the apostrophied imperatives.
+var italianKeepAccent = map[string]bool{
+	"è": true, "dà": true, "può": true,
+	"dà'": true, "dì'": true, "fà'": true, "stà'": true,
+}
+
+// italianVowelRuns counts maximal vowel runs (diphthongs count once), which
+// approximates the syllable count for accent purposes.
+func italianVowelRuns(rs []rune) int {
+	runs := 0
+	inVowel := false
+	for _, r := range rs {
+		v := isItalianVowel(r)
+		if v && !inVowel {
+			runs++
+		}
+		inVowel = v
+	}
+	return runs
+}
+
+func isItalianVowel(r rune) bool {
+	switch r {
+	case 'a', 'e', 'i', 'o', 'u', 'y',
+		'à', 'è', 'é', 'ì', 'í', 'ò', 'ó', 'ù':
+		return true
+	default:
+		return false
+	}
 }
 
 var italianStressFold = map[rune]rune{
