@@ -58,7 +58,34 @@ func main() {
 	if err != nil {
 		log.Fatalf("load conjugations: %v", err)
 	}
-	log.Printf("conjugations loaded: %d verbs", conj.Size())
+	conjLang := conj.SourceLang
+	if conjLang == "" {
+		conjLang = dict.SourceLang
+	}
+	conjs := map[string]*conjugation.Table{conjLang: conj}
+	log.Printf("conjugations loaded: %d verbs (%s)", conj.Size(), conjLang)
+
+	// Extra languages: every *.json under CONJ_DIR loads by its own
+	// sourceLang; an already-loaded language wins on a collision.
+	conjDir := envOr("CONJ_DIR", filepath.Join(root, "data", "conj"))
+	if paths, _ := filepath.Glob(filepath.Join(conjDir, "*.json")); len(paths) > 0 {
+		for _, p := range paths {
+			extra, err := conjugation.LoadJSON(p)
+			if err != nil {
+				log.Fatalf("load conjugations %s: %v", p, err)
+			}
+			if extra.SourceLang == "" {
+				log.Printf("conjugations %s ignored: missing sourceLang", p)
+				continue
+			}
+			if _, dup := conjs[extra.SourceLang]; dup {
+				log.Printf("conjugations %s ignored: language %q already loaded", p, extra.SourceLang)
+				continue
+			}
+			conjs[extra.SourceLang] = extra
+			log.Printf("conjugations loaded: %d verbs (%s) from %s", extra.Size(), extra.SourceLang, p)
+		}
+	}
 
 	var provider ai.Provider
 	if or, err := ai.NewOpenRouterFromEnv(); err != nil {
@@ -96,7 +123,7 @@ func main() {
 	for lang, extra := range extraDicts {
 		srv.Dicts[lang] = extra
 	}
-	srv.Conj = conj
+	srv.Conjs = conjs
 	srv.InitialPath = initialPath
 	srv.Shared = shareStore
 	srv.Accounts = accountStore

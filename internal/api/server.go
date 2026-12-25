@@ -39,8 +39,10 @@ type Server struct {
 	Dict *dictionary.Dictionary
 	// Dicts holds every loaded dictionary keyed by its source language
 	// (e.g. "es", "am"). Dict is the primary/default language.
-	Dicts     map[string]*dictionary.Dictionary
-	Conj      *conjugation.Table
+	Dicts map[string]*dictionary.Dictionary
+	// Conjs holds every loaded conjugation table keyed by its source
+	// language (e.g. "es", "it"). Not every dictionary has one.
+	Conjs     map[string]*conjugation.Table
 	AI        ai.Provider
 	Shared    *shared.Store
 	Accounts  *accounts.Store
@@ -71,6 +73,17 @@ func (s *Server) dictFor(lang string) *dictionary.Dictionary {
 		return d
 	}
 	return nil
+}
+
+// conjFor resolves the conjugation table for a language code. An empty code
+// picks the primary dictionary's language; languages without conjugation
+// data return nil.
+func (s *Server) conjFor(lang string) *conjugation.Table {
+	d := s.dictFor(lang)
+	if d == nil {
+		return nil
+	}
+	return s.Conjs[d.SourceLang]
 }
 
 func (s *Server) Handler() http.Handler {
@@ -138,8 +151,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 // languages describes the loaded dictionaries for the language switcher.
-// Conjugation is reported only for the primary dictionary: the conjugation
-// table belongs to it.
+// Conjugation is reported per language: a dictionary gets the flag only when
+// a conjugation table for its source language is loaded.
 func (s *Server) languages() []map[string]any {
 	langs := make([]map[string]any, 0, len(s.Dicts))
 	for code, d := range s.Dicts {
@@ -148,7 +161,7 @@ func (s *Server) languages() []map[string]any {
 			"sourceLang":  d.SourceLang,
 			"targetLang":  d.TargetLang,
 			"entries":     d.Size(),
-			"conjugation": d == s.Dict && s.Conj != nil,
+			"conjugation": s.Conjs[d.SourceLang] != nil,
 		})
 	}
 	sort.Slice(langs, func(i, j int) bool {
@@ -227,17 +240,18 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if kind == ai.KindConjugation {
-		if s.Conj == nil || d != s.Dict {
+		conj := s.Conjs[d.SourceLang]
+		if conj == nil {
 			writeError(w, http.StatusServiceUnavailable, "conjugation data is not loaded for this language")
 			return
 		}
 		cards := d.Search(q, limit, func(card dictionary.Card) bool {
-			_, ok := s.Conj.Lookup(card.Source)
+			_, ok := conj.Lookup(card.Source)
 			return ok
 		})
 		results := make([]conjugationCard, 0, len(cards))
 		for _, card := range cards {
-			p, ok := s.Conj.Lookup(card.Source)
+			p, ok := conj.Lookup(card.Source)
 			if !ok {
 				continue
 			}
@@ -253,6 +267,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 type conjParadigmsRequest struct {
+	Lang   string   `json:"lang"`
 	Lemmas []string `json:"lemmas"`
 }
 
@@ -266,7 +281,7 @@ func (s *Server) handleConjParadigms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]conjugation.Paradigm{}
-	if s.Conj != nil {
+	if conj := s.conjFor(body.Lang); conj != nil {
 		n := 0
 		for _, lemma := range body.Lemmas {
 			if n == 200 {
@@ -277,7 +292,7 @@ func (s *Server) handleConjParadigms(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			n++
-			p, ok := s.Conj.Lookup(lemma)
+			p, ok := conj.Lookup(lemma)
 			if !ok {
 				continue
 			}
@@ -332,7 +347,7 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	kind := ""
 	if body.Kind == ai.KindConjugation {
 		kind = ai.KindConjugation
-		if s.Conj == nil || d != s.Dict {
+		if s.Conjs[d.SourceLang] == nil {
 			writeError(w, http.StatusServiceUnavailable, "conjugation data is not loaded for this language")
 			return
 		}
@@ -453,11 +468,12 @@ func (s *Server) dictionaryCards(ctx context.Context, d *dictionary.Dictionary, 
 }
 
 func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string) ([]conjugationCard, int, error) {
+	conj := s.Conjs[d.SourceLang]
 	raw, suggested, err := s.fill(ctx, d, topic, want, ai.KindConjugation, difficulty, func(card dictionary.Card) bool {
-		if s.Conj == nil {
+		if conj == nil {
 			return false
 		}
-		_, ok := s.Conj.Lookup(card.Source)
+		_, ok := conj.Lookup(card.Source)
 		return ok
 	})
 	if err != nil {
@@ -465,7 +481,7 @@ func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary,
 	}
 	cards := make([]conjugationCard, 0, len(raw))
 	for _, card := range raw {
-		p, ok := s.Conj.Lookup(card.Source)
+		p, ok := conj.Lookup(card.Source)
 		if !ok {
 			continue
 		}

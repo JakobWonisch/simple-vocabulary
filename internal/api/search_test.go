@@ -63,11 +63,11 @@ func TestDictSearchVocabPrefix(t *testing.T) {
 
 func TestDictSearchConjugationFiltersParadigms(t *testing.T) {
 	srv := New(searchTestDict(t), &scriptedAI{}, t.TempDir())
-	srv.Conj = conjugation.New(map[string]conjugation.Paradigm{
+	srv.Conjs = map[string]*conjugation.Table{"es": conjugation.New(map[string]conjugation.Paradigm{
 		"hablar": {Ger: "hablando", Ptcp: "hablado"},
 		"comer":  {Ger: "comiendo"},
 		// casar is a verb in the dictionary but has no paradigm here.
-	})
+	})}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/dict/search?q=c&kind=conjugation&limit=10", nil)
 	rec := httptest.NewRecorder()

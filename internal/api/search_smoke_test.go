@@ -31,7 +31,7 @@ func TestDictSearchAgainstRealData(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := New(d, &scriptedAI{}, t.TempDir())
-	srv.Conj = c
+	srv.Conjs = map[string]*conjugation.Table{"es": c}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/dict/search?q=hablar&kind=vocab&limit=5", nil)
 	rec := httptest.NewRecorder()

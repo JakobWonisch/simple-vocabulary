@@ -173,10 +173,10 @@ func TestGenerateConjugationDropsNonVerbsAndMissingParadigms(t *testing.T) {
 		{Lemma: "hablar"},
 	}}}
 	srv := New(dict, stub, t.TempDir())
-	srv.Conj = conjugation.New(map[string]conjugation.Paradigm{
+	srv.Conjs = map[string]*conjugation.Table{"es": conjugation.New(map[string]conjugation.Paradigm{
 		"hablar": {Ger: "hablando", Ind: map[string][]string{"prs": {"hablo", "hablas", "habla", "hablamos", "habláis", "hablan"}}},
 		"comer":  {Ger: "comiendo"},
-	})
+	})}
 
 	req := httptest.NewRequest(http.MethodPost, "/api/sets/generate", strings.NewReader(`{"topic":"reden","count":2,"kind":"conjugation","difficulty":"hard"}`))
 	rec := httptest.NewRecorder()
@@ -211,9 +211,9 @@ func TestGenerateConjugationDropsNonVerbsAndMissingParadigms(t *testing.T) {
 
 func TestConjParadigmsLookup(t *testing.T) {
 	srv := New(testDict(t), &scriptedAI{}, t.TempDir())
-	srv.Conj = conjugation.New(map[string]conjugation.Paradigm{
+	srv.Conjs = map[string]*conjugation.Table{"es": conjugation.New(map[string]conjugation.Paradigm{
 		"hablar": {Ger: "hablando", Ptcp: "hablado"},
-	})
+	})}
 	req := httptest.NewRequest(http.MethodPost, "/api/conj/paradigms", strings.NewReader(`{"lemmas":["hablar","nada"]}`))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
