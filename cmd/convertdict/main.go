@@ -39,6 +39,7 @@ func main() {
 	tgtLang := flag.String("tgt", "de", "target language code")
 	wikdictPath := flag.String("wikdict", "", "optional WikDict es-de .sqlite3 / .tsv / .jsonl to merge")
 	enDePath := flag.String("ende", "", "optional WikDict en-de file to prepend German glosses (kaikki)")
+	enrichPath := flag.String("enrich", "", "optional comma-separated kaikki JSONL to backfill missing gender/POS on existing entries")
 	outPath := flag.String("out", "", "output dictionary json")
 	flag.Parse()
 	if *outPath == "" {
@@ -117,6 +118,19 @@ func main() {
 		enriched := enrichWithGerman(entries, wikdictEnDe(rows))
 		fromWikdict = true
 		fmt.Printf("ende: %d lemmas got German glosses\n", enriched)
+	}
+
+	for _, p := range strings.Split(*enrichPath, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		traits, err := loadKaikkiTraits(p)
+		if err != nil {
+			fatal(err)
+		}
+		enriched := enrichKaikki(entries, traits)
+		fmt.Printf("enrich %s: %d entries gained gender/POS\n", p, enriched)
 	}
 
 	dict := DictFile{

@@ -585,7 +585,8 @@ func (d *Dictionary) Size() int {
 }
 
 // Article returns the definite article for a language/gender/pos, or empty.
-// lemma is used only for Spanish feminine nouns that take el before stressed á.
+// lemma is used for Spanish feminine nouns that take el before stressed á,
+// and for the Italian il/lo/l' alternation.
 func Article(lang, gender string, pos PosTags, lemma string) string {
 	if len(pos) > 0 && !pos.Has("n") {
 		return ""
@@ -610,8 +611,65 @@ func Article(lang, gender string, pos PosTags, lemma string) string {
 		case "n":
 			return "das"
 		}
+	case "it":
+		switch gender {
+		case "m":
+			return italianMasculineArticle(lemma)
+		case "f":
+			if startsWithItalianVowel(lemma) {
+				return "l'"
+			}
+			return "la"
+		}
 	}
 	return ""
+}
+
+// Italian masculine singular: lo before s+consonant, z, gn, ps, pn, x, y and
+// i+vowel (lo studente, lo zio, lo gnomo, lo iodio); l' before other vowels
+// (l'amico); il elsewhere (il cane).
+func italianMasculineArticle(lemma string) string {
+	r := []rune(strings.ToLower(strings.TrimSpace(lemma)))
+	if len(r) == 0 {
+		return "il"
+	}
+	switch r[0] {
+	case 'i', 'ì', 'í':
+		if len(r) > 1 && isItalianVowel(r[1]) {
+			return "lo"
+		}
+		return "l'"
+	case 'a', 'e', 'o', 'u', 'à', 'è', 'é', 'ò', 'ù':
+		return "l'"
+	case 'z', 'x', 'y':
+		return "lo"
+	case 's':
+		if len(r) > 1 && !isItalianVowel(r[1]) {
+			return "lo"
+		}
+	case 'g':
+		if len(r) > 1 && r[1] == 'n' {
+			return "lo"
+		}
+	case 'p':
+		if len(r) > 1 && (r[1] == 's' || r[1] == 'n') {
+			return "lo"
+		}
+	}
+	return "il"
+}
+
+func startsWithItalianVowel(lemma string) bool {
+	r := []rune(strings.ToLower(strings.TrimSpace(lemma)))
+	return len(r) > 0 && isItalianVowel(r[0])
+}
+
+func isItalianVowel(r rune) bool {
+	switch r {
+	case 'a', 'e', 'i', 'o', 'u', 'à', 'è', 'é', 'ì', 'í', 'ò', 'ó', 'ù':
+		return true
+	}
+	return false
 }
 
 // Feminine nouns whose citation form begins with stressed /a/ (or /ha/) take

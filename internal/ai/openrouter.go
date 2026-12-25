@@ -405,6 +405,8 @@ func langName(code string) string {
 		return "German"
 	case "am", "amh", "amharic":
 		return "Amharic"
+	case "it", "ita", "italian":
+		return "Italian"
 	default:
 		return code
 	}

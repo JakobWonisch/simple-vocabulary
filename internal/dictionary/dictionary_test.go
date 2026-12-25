@@ -120,6 +120,32 @@ func TestArticleStressedAFeminines(t *testing.T) {
 	}
 }
 
+func TestArticleItalian(t *testing.T) {
+	n := PosTags{"n"}
+	cases := []struct{ gender, lemma, want string }{
+		{"m", "cane", "il"},
+		{"m", "studente", "lo"},
+		{"m", "zio", "lo"},
+		{"m", "gnomo", "lo"},
+		{"m", "psicologo", "lo"},
+		{"m", "iodio", "lo"},
+		{"m", "amico", "l'"},
+		{"m", "italiano", "l'"},
+		{"m", "sale", "il"},
+		{"f", "casa", "la"},
+		{"f", "isola", "l'"},
+		{"f", "scuola", "la"},
+	}
+	for _, c := range cases {
+		if got := Article("it", c.gender, n, c.lemma); got != c.want {
+			t.Fatalf("it %s %s: got %q, want %q", c.gender, c.lemma, got, c.want)
+		}
+	}
+	if got := Article("it", "m", PosTags{"v"}, "amico"); got != "" {
+		t.Fatalf("verb POS should skip article: %q", got)
+	}
+}
+
 func TestPosTagsAllowsVerb(t *testing.T) {
 	if !(PosTags{"n", "v"}).AllowsVerb() {
 		t.Fatal("n+v should allow verb")

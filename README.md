@@ -1,6 +1,6 @@
 # Simple Vocabulary
 
-Lightweight vocabulary trainer for Spanish↔German and Amharic↔German (more language pairs can be added as dictionary files). Data stays in the browser (`localStorage`) with optional JSON export/import — or in an optional account that syncs everything. A small Go server serves the UI, the FreeDict/Wiktextract-based dictionaries, and an OpenRouter-backed set generator (swappable AI provider).
+Lightweight vocabulary trainer for Spanish↔German, Amharic↔German and Italian↔German (more language pairs can be added as dictionary files). Data stays in the browser (`localStorage`) with optional JSON export/import — or in an optional account that syncs everything. A small Go server serves the UI, the FreeDict/Wiktextract-based dictionaries, and an OpenRouter-backed set generator (swappable AI provider).
 
 ## Screenshots
 
@@ -118,6 +118,27 @@ go run ./cmd/convertdict \
 ```
 
 Do not commit the raw JSONL or the WikDict SQLite file.
+
+`data/dict/ita-deu.json` is built like the Spanish dictionary: FreeDict
+**ita-deu** plus WikDict **it-de**, with gender/POS backfilled from the
+Kaikki.org Italian noun and adjective extracts. Rebuild:
+
+```bash
+# after extracting freedict-ita-deu-*.src.tar.xz
+curl -L -o it-de.sqlite3 \
+  https://download.wikdict.com/dictionaries/sqlite/2/it-de.sqlite3
+curl -L -o kaikki-it-noun.jsonl.gz \
+  https://kaikki.org/dictionary/Italian/pos-noun/kaikki.org-dictionary-Italian-by-pos-noun.jsonl.gz
+curl -L -o kaikki-it-adj.jsonl.gz \
+  https://kaikki.org/dictionary/Italian/pos-adj/kaikki.org-dictionary-Italian-by-pos-adj.jsonl.gz
+
+go run ./cmd/convertdict -in path/to/ita-deu.tei -src it -out /tmp/ita-deu-base.json
+go run ./cmd/convertdict \
+  -base /tmp/ita-deu-base.json -src it \
+  -wikdict it-de.sqlite3 \
+  -enrich kaikki-it-noun.jsonl.gz,kaikki-it-adj.jsonl.gz \
+  -out data/dict/ita-deu.json
+```
 
 ## Conjugations
 

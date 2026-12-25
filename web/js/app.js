@@ -84,6 +84,25 @@ const LANGS = {
       ],
     ],
   },
+  it: {
+    name: "Italienisch",
+    adj: "italienische",
+    targetName: "Deutsch",
+    dirFwd: "it-de",
+    dirRev: "de-it",
+    conjugation: false,
+    flag: "/img/flags/it.svg",
+    searchLabel: "Italienisch oder Deutsch suchen",
+    searchPlaceholder: "z. B. casa oder Haus",
+    dictLinks: (card, fwd) => {
+      const word = fwd ? meaningList(card)[0] || card.target : card.source || "";
+      const q = encodeURIComponent(word.trim()).replaceAll("%20", "+");
+      return [
+        ["Eintrag auf PONS anzeigen", `https://de.pons.com/übersetzung/${fwd ? "deutsch-italienisch" : "italienisch-deutsch"}/${q}`],
+        ["Eintrag auf LEO anzeigen", `https://dict.leo.org/italienisch-deutsch/${q}`],
+      ];
+    },
+  },
 };
 
 // Languages the server actually has a dictionary for (filled in at boot).
