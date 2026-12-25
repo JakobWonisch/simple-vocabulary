@@ -686,6 +686,32 @@ function parseRoute() {
   };
 }
 
+// applyLangFromURL honors a ?lang= override — on the route query first, then
+// the page query — so links like /?lang=it or #/conjugation?lang=it open
+// with that language selected. It runs only on real navigation (page load,
+// hashchange): applying it inside route() would also re-apply it after
+// remote state syncs and fight language changes coming from other devices.
+function applyLangFromURL() {
+  const { query } = parseRoute();
+  const raw = query.get("lang") || new URLSearchParams(location.search).get("lang") || "";
+  const code = raw.toLowerCase();
+  if (LANGS[code] && availableLangs.includes(code)) setLanguage(code);
+}
+
+// syncLangParam mirrors the active language back into the URL: the route
+// query gets lang=<code> and a consumed page-level ?lang= is dropped. A
+// copied link therefore always reopens with the same language selected.
+function syncLangParam() {
+  const raw = location.hash.replace(/^#/, "") || "/";
+  const [path, search = ""] = raw.split("?");
+  const routeQuery = new URLSearchParams(search);
+  routeQuery.set("lang", state.language);
+  const pageQuery = new URLSearchParams(location.search);
+  pageQuery.delete("lang");
+  const page = String(pageQuery);
+  history.replaceState(null, "", `${location.pathname}${page ? `?${page}` : ""}#${path}?${routeQuery}`);
+}
+
 const difficultyLabels = {
   easy: "Einfach",
   medium: "Mittel",
@@ -814,6 +840,7 @@ function route() {
   resetConjugationOrder = () => { };
   repaintStudy = () => { };
   const { parts, query } = parseRoute();
+  syncLangParam();
 
   if (parts[0] === "new") {
     renderCreate(query.get("kind"));
@@ -2013,7 +2040,9 @@ function onHomeRoute() {
 }
 
 function shareUrlFor(id) {
-  return `${location.origin}${location.pathname}${location.search}#/share/${id}`;
+  const set = state.sets.find((s) => s.id === id);
+  const lang = set ? setLang(set) : state.language;
+  return `${location.origin}${location.pathname}${location.search}#/share/${id}?lang=${lang}`;
 }
 
 function sanitizeSetForShare(set) {
@@ -2419,9 +2448,9 @@ function paintLangList() {
   }
 }
 
-function switchLanguage(code) {
-  setLangOpen(false);
-  if (!LANGS[code] || !availableLangs.includes(code) || code === state.language) return;
+// setLanguage applies a validated code: the old language keeps its direction
+// and the new one's remembered direction is restored.
+function setLanguage(code) {
   if (!state.directions) state.directions = {};
   state.directions[state.language] = state.direction;
   state.language = code;
@@ -2429,6 +2458,12 @@ function switchLanguage(code) {
   persist();
   paintLangButton();
   syncDirectionSetting();
+}
+
+function switchLanguage(code) {
+  setLangOpen(false);
+  if (!LANGS[code] || !availableLangs.includes(code) || code === state.language) return;
+  setLanguage(code);
   const open = openSet();
   if (open && setLang(open) !== code) {
     location.hash = "#/";
@@ -2994,6 +3029,7 @@ function escapeHtml(s) {
 }
 
 window.addEventListener("hashchange", () => {
+  applyLangFromURL();
   markSetViewed();
   route();
 });
@@ -3046,6 +3082,7 @@ async function boot() {
     // Older server without /api/langs: keep the built-in default.
   }
   applyLanguageFromState();
+  applyLangFromURL();
   syncThemeSetting();
   if (account) startAccountSync();
   else persist();
