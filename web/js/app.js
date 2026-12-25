@@ -40,6 +40,85 @@ const accountEmail = document.getElementById("account-email");
 const signupCopyWrap = document.getElementById("signup-copy-wrap");
 const signupCopyLocal = document.getElementById("signup-copy-local");
 const verifyNote = document.getElementById("verify-note");
+const langSwitch = document.getElementById("lang-switch");
+const langBtn = document.getElementById("lang-btn");
+const langFlag = document.getElementById("lang-flag");
+const langPop = document.getElementById("lang-pop");
+const langList = document.getElementById("lang-list");
+
+// Per-language config. Flags are flag-icons SVGs (MIT, see web/img/flags/).
+const LANGS = {
+  es: {
+    name: "Spanisch",
+    adj: "spanische",
+    targetName: "Deutsch",
+    dirFwd: "es-de",
+    dirRev: "de-es",
+    conjugation: true,
+    flag: "/img/flags/es.svg",
+    searchLabel: "Spanisch oder Deutsch suchen",
+    searchPlaceholder: "z. B. casa oder Haus",
+    dictLinks: (card, fwd) => {
+      const word = fwd ? meaningList(card)[0] || card.target : card.source || "";
+      const q = encodeURIComponent(word.trim()).replaceAll("%20", "+");
+      return [
+        ["Eintrag auf PONS anzeigen", `https://de.pons.com/übersetzung/${fwd ? "deutsch-spanisch" : "spanisch-deutsch"}/${q}`],
+        ["Eintrag auf LEO anzeigen", `https://dict.leo.org/spanisch-deutsch/${q}`],
+      ];
+    },
+  },
+  am: {
+    name: "Amharisch",
+    adj: "amharische",
+    targetName: "Deutsch",
+    dirFwd: "am-de",
+    dirRev: "de-am",
+    conjugation: false,
+    flag: "/img/flags/et.svg",
+    searchLabel: "Amharisch, Deutsch oder Englisch suchen",
+    searchPlaceholder: "z. B. ሰላም oder Frieden",
+    dictLinks: (card) => [
+      [
+        "Im Wiktionary anzeigen",
+        `https://en.wiktionary.org/wiki/${encodeURIComponent(String(card.source || "").trim())}#Amharic`,
+      ],
+    ],
+  },
+};
+
+// Languages the server actually has a dictionary for (filled in at boot).
+let availableLangs = ["es"];
+
+function langConf(code) {
+  return LANGS[code] || LANGS.es;
+}
+
+function setLang(set) {
+  const code = String(set?.lang || "").trim();
+  return LANGS[code] ? code : "es";
+}
+
+function dirFor(code) {
+  const conf = langConf(code);
+  const stored = state.directions?.[code];
+  return stored === conf.dirRev ? conf.dirRev : conf.dirFwd;
+}
+
+function setDir(code, dir) {
+  const conf = langConf(code);
+  const value = dir === conf.dirRev ? conf.dirRev : conf.dirFwd;
+  if (!state.directions) state.directions = {};
+  state.directions[code] = value;
+  if (code === state.language) state.direction = value;
+}
+
+// applyLanguageFromState re-validates the chosen language after a state swap
+// (login, remote sync, import) and repaints the flag button.
+function applyLanguageFromState() {
+  if (!availableLangs.includes(state.language)) state.language = availableLangs[0];
+  state.direction = dirFor(state.language);
+  paintLangButton();
+}
 
 const knownErrors = {
   "Generation failed": "Erzeugung fehlgeschlagen",
@@ -142,10 +221,11 @@ async function refreshConjugationParadigms(set) {
   }
 }
 
-async function ensureTranslations(card) {
+async function ensureTranslations(card, lang) {
   if (card.glossChecked || meaningList(card).length >= 3) return;
   try {
-    const res = await fetch(`/api/dict/lookup?q=${encodeURIComponent(card.source || "")}`);
+    const langParam = lang && lang !== "es" ? `&lang=${encodeURIComponent(lang)}` : "";
+    const res = await fetch(`/api/dict/lookup?q=${encodeURIComponent(card.source || "")}${langParam}`);
     if (!res.ok) {
       if (!meaningList(card).length) card.translations = card.target ? [card.target] : [];
       card.glossChecked = true;
@@ -155,6 +235,8 @@ async function ensureTranslations(card) {
     const entry = await res.json();
     const list = meaningList({ translations: entry.translations, target: card.target });
     card.translations = list.length ? list : card.target ? [card.target] : [];
+    if (entry.phonetic) card.phonetic = entry.phonetic;
+    if (entry.roman) card.roman = entry.roman;
     card.glossChecked = true;
     persist();
   } catch {
@@ -171,7 +253,9 @@ function uiMessage(message, fallback) {
 let state = {
   version: 1,
   theme: null,
+  language: "es",
   direction: "es-de",
+  directions: { es: "es-de" },
   conjugation: { mode: "ind", tense: "prs", order: "default" },
   generate: { count: 25, difficulty: "easy" },
   setSort: "created", // created | viewed
@@ -189,11 +273,11 @@ let ownEventSrc = ""; // session id echoed in state events — filters own write
 let accountEventErrors = 0;
 let syncWanted = false; // sync loop armed while logged in
 let syncLeaderAbort = null; // cancels a queued stream-leader lock request
-let unbindStudyKeys = () => {};
-let refreshConjugation = () => {};
-let resetConjugationOrder = () => {};
-let repaintStudy = () => {};
-let closeOpenSetMenu = () => {};
+let unbindStudyKeys = () => { };
+let refreshConjugation = () => { };
+let resetConjugationOrder = () => { };
+let repaintStudy = () => { };
+let closeOpenSetMenu = () => { };
 let openMenuButton = null;
 
 const PERSONS = [
@@ -311,7 +395,7 @@ function flushAccountSave() {
 const syncChannel = "BroadcastChannel" in window ? new BroadcastChannel("sv-sync") : null;
 if (syncChannel) {
   syncChannel.onmessage = () => {
-    if (account) pullRemoteState().catch(() => {});
+    if (account) pullRemoteState().catch(() => { });
   };
 }
 
@@ -345,6 +429,7 @@ function mergeStates(remote, local) {
 function applyRemoteState(remote, rev) {
   accountRev = rev;
   state = normalizeState(remote);
+  applyLanguageFromState();
   syncThemeSetting();
   syncDirectionSetting();
   route();
@@ -359,6 +444,7 @@ async function pullRemoteState() {
   if (accountDirty || accountSaveInFlight) {
     state = normalizeState(mergeStates(remote, state));
     accountRev = rev;
+    applyLanguageFromState();
     syncThemeSetting();
     syncDirectionSetting();
     route();
@@ -414,7 +500,7 @@ function openEventStream() {
         const data = JSON.parse(e.data);
         ownEventSrc = data.src || "";
         if (Number.isFinite(data.rev) && data.rev !== accountRev) {
-          pullRemoteState().catch(() => {});
+          pullRemoteState().catch(() => { });
           broadcastSync();
         }
       } catch {
@@ -431,7 +517,7 @@ function openEventStream() {
       }
       if (data.src && data.src === ownEventSrc) return;
       if (Number.isFinite(data.rev) && data.rev !== accountRev) {
-        pullRemoteState().catch(() => {});
+        pullRemoteState().catch(() => { });
         broadcastSync();
       }
     };
@@ -564,7 +650,7 @@ function setDifficultyPick(form, difficulty) {
 }
 
 let difficultyPickAbort = null;
-let unbindShareDock = () => {};
+let unbindShareDock = () => { };
 
 function bindDifficultyPick(form) {
   difficultyPickAbort?.abort();
@@ -651,13 +737,13 @@ function route() {
   difficultyPickAbort = null;
   closeOpenSetMenu();
   unbindShareDock();
-  unbindShareDock = () => {};
+  unbindShareDock = () => { };
   if (!addWordDialog.hidden) setAddWordOpen(false);
   unbindStudyKeys();
-  unbindStudyKeys = () => {};
-  refreshConjugation = () => {};
-  resetConjugationOrder = () => {};
-  repaintStudy = () => {};
+  unbindStudyKeys = () => { };
+  refreshConjugation = () => { };
+  resetConjugationOrder = () => { };
+  repaintStudy = () => { };
   const { parts, query } = parseRoute();
 
   if (parts[0] === "new") {
@@ -682,9 +768,14 @@ function cloneTemplate(id) {
 }
 
 function renderHome() {
+  const { parts } = parseRoute();
+  const conf = langConf(state.language);
+  if (parts[0] === "conjugation" && !conf.conjugation) {
+    location.hash = "#/";
+    return;
+  }
   app.replaceChildren(cloneTemplate("tpl-home"));
 
-  const { parts } = parseRoute();
   const tab = parts[0] === "conjugation" ? "conjugation" : "vocab";
   const tabButtons = {
     vocab: document.getElementById("tab-vocab"),
@@ -694,6 +785,8 @@ function renderHome() {
     vocab: document.getElementById("panel-vocab"),
     conjugation: document.getElementById("panel-conj"),
   };
+  // Languages without conjugation get no Vokabeln/Konjugation selector at all.
+  document.getElementById("home-tabs").hidden = !conf.conjugation;
 
   for (const kind of ["vocab", "conjugation"]) {
     const on = kind === tab;
@@ -713,7 +806,9 @@ function renderHome() {
     state.setSort === "viewed"
       ? (s) => s.viewedAt || s.updatedAt || ""
       : (s) => s.createdAt || s.updatedAt || "";
-  const sets = [...state.sets].sort((a, b) => key(b).localeCompare(key(a)));
+  const sets = [...state.sets]
+    .filter((set) => setLang(set) === state.language)
+    .sort((a, b) => key(b).localeCompare(key(a)));
   fillSetList(document.getElementById("set-list-vocab"), document.getElementById("empty-vocab"), sets.filter((set) => set.kind !== "conjugation"), "vocab");
   fillSetList(document.getElementById("set-list-conj"), document.getElementById("empty-conj"), sets.filter((set) => set.kind === "conjugation"), "conjugation");
 }
@@ -778,7 +873,7 @@ function openSetMenu(pop, toggle) {
     scroller?.removeEventListener("scroll", onScroll);
     window.removeEventListener("resize", onResize);
     openMenuButton = null;
-    closeOpenSetMenu = () => {};
+    closeOpenSetMenu = () => { };
   };
 }
 
@@ -909,6 +1004,12 @@ function renderStats(setId) {
     name.className = "stats-word";
     name.textContent = entry.word;
     word.append(name);
+    if (entry.card.phonetic) {
+      const phon = document.createElement("span");
+      phon.className = "phonetic-small";
+      phon.textContent = entry.card.phonetic;
+      word.append(phon);
+    }
     const gloss = meaningList(entry.card)[0];
     if (gloss) {
       const sub = document.createElement("span");
@@ -960,18 +1061,23 @@ function renderCreate(kindHint) {
 
   const lede = document.getElementById("create-lede");
   const countLabel = document.getElementById("create-count-label");
+  const conf = langConf(state.language);
+  const kindSwitch = document.getElementById("create-kind-switch");
+  if (kindSwitch) kindSwitch.hidden = !conf.conjugation;
   const selectedKind = () =>
-    form.querySelector('input[name="kind"]:checked')?.value === "conjugation" ? "conjugation" : "vocab";
+    conf.conjugation && form.querySelector('input[name="kind"]:checked')?.value === "conjugation"
+      ? "conjugation"
+      : "vocab";
   if (kindHint === "conjugation" || kindHint === "vocab") {
     const radio = form.querySelector(`input[name="kind"][value="${kindHint}"]`);
-    if (radio) radio.checked = true;
+    if (radio && !(kindHint === "conjugation" && !conf.conjugation)) radio.checked = true;
   }
   const syncKindCopy = () => {
     const conj = selectedKind() === "conjugation";
     const count = clampGenerateCount(countInput.value);
     lede.textContent = conj
-      ? "Beschreibe ein Thema. Wir erzeugen spanische Verben dazu und behalten nur die, die im Wörterbuch als Verb stehen."
-      : `Beschreibe ein Thema. Wir erzeugen etwa ${count} spanische Wörter und schlagen die deutschen Übersetzungen im eingebauten Wörterbuch nach.`;
+      ? `Beschreibe ein Thema. Wir erzeugen ${conf.adj} Verben dazu und behalten nur die, die im Wörterbuch als Verb stehen.`
+      : `Beschreibe ein Thema. Wir erzeugen etwa ${count} ${conf.adj} Wörter und schlagen die deutschen Übersetzungen im eingebauten Wörterbuch nach.`;
     countLabel.textContent = conj ? "Verben" : "Wortanzahl";
     if (back) back.href = homeHash(conj ? "conjugation" : "vocab");
   };
@@ -1013,7 +1119,7 @@ function renderCreate(kindHint) {
       const res = await fetch("/api/sets/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic, count, kind, difficulty }),
+        body: JSON.stringify({ topic, count, kind, difficulty, lang: state.language }),
         signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
@@ -1024,6 +1130,7 @@ function renderCreate(kindHint) {
         id: uid(),
         title: topic,
         kind: kind === "conjugation" ? "conjugation" : "vocab",
+        lang: state.language,
         difficulty: selectedDifficulty(data.difficulty || difficulty),
         createdAt: data.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -1035,6 +1142,8 @@ function renderCreate(kindHint) {
           targetArticle: c.targetArticle || "",
           translations: meaningList(c).slice(0, 3),
           pos: c.pos || "",
+          roman: c.roman || "",
+          phonetic: c.phonetic || "",
           foundInDict: !!c.foundInDict,
           paradigm: c.paradigm || null,
         })),
@@ -1066,6 +1175,7 @@ function renderStudy(setId) {
     return;
   }
 
+  const conf = langConf(setLang(set));
   syncDirectionSetting();
   app.replaceChildren(cloneTemplate("tpl-study"));
   document.querySelector(".view.study .back").href = "#/";
@@ -1078,10 +1188,12 @@ function renderStudy(setId) {
   const promptLang = document.getElementById("card-prompt-lang");
   const promptLine = document.getElementById("card-prompt-line");
   const promptEl = document.getElementById("card-prompt");
+  const promptPhon = document.getElementById("card-prompt-phon");
   const answerWrap = document.getElementById("card-answer-wrap");
   const answerLang = document.getElementById("card-answer-lang");
   const answerLine = document.getElementById("card-answer-line");
   const answerEl = document.getElementById("card-answer");
+  const answerPhon = document.getElementById("card-answer-phon");
   const answerAlts = document.getElementById("card-answer-alts");
   const answerAltsLabel = document.getElementById("card-answer-alts-label");
   const answerAltsList = document.getElementById("card-answer-alts-list");
@@ -1134,6 +1246,7 @@ function renderStudy(setId) {
     flashcard.setAttribute("aria-disabled", "true");
     promptLang.textContent = "";
     promptEl.textContent = "Keine Karten";
+    promptPhon.textContent = "";
     questionFace.hidden = false;
     answerWrap.hidden = true;
     placeRemove();
@@ -1175,30 +1288,34 @@ function renderStudy(setId) {
     armAnswerTimer();
 
     const card = current.card;
-    const esDe = state.direction !== "de-es";
-    paintAnswer(card, esDe);
+    const fwd = dirFor(setLang(set)) !== conf.dirRev;
+    paintAnswer(card, fwd);
     syncProgress();
-    await ensureTranslations(card);
+    await ensureTranslations(card, setLang(set));
     if (token !== showToken) return;
-    paintAnswer(card, esDe);
+    paintAnswer(card, fwd);
     syncProgress();
   }
 
-  function paintAnswer(card, esDe) {
+  function paintAnswer(card, fwd) {
     const meanings = meaningList(card);
-    if (esDe) {
-      promptLang.textContent = "Spanisch";
-      answerLang.textContent = "Deutsch";
+    if (fwd) {
+      promptLang.textContent = conf.name;
+      answerLang.textContent = conf.targetName;
       promptEl.textContent = formatWithArticle(card.source, card.sourceArticle);
+      promptPhon.textContent = card.phonetic || "";
       answerEl.textContent = formatWithArticle(meanings[0] || card.target, card.targetArticle);
+      answerPhon.textContent = "";
       fillAnswerAlts(meanings.slice(1), "auch");
       updateDictButton();
       return;
     }
-    promptLang.textContent = "Deutsch";
-    answerLang.textContent = "Spanisch";
+    promptLang.textContent = conf.targetName;
+    answerLang.textContent = conf.name;
     promptEl.textContent = formatWithArticle(card.target, card.targetArticle);
+    promptPhon.textContent = "";
     answerEl.textContent = formatWithArticle(card.source, card.sourceArticle);
+    answerPhon.textContent = card.phonetic || "";
     const lines = meanings.map((text, i) => (i === 0 ? formatWithArticle(text, card.targetArticle) : text));
     fillAnswerAlts(meanings.length > 1 ? lines : [], "Bedeutungen");
     updateDictButton();
@@ -1272,17 +1389,24 @@ function renderStudy(setId) {
 
   function updateDictButton() {
     const card = current?.card;
-    const esDe = state.direction !== "de-es";
-    const word = card ? (esDe ? meaningList(card)[0] || card.target : card.source || "").trim() : "";
-    if (!card || !revealed || !word) {
+    const fwd = dirFor(setLang(set)) !== conf.dirRev;
+    const links = card && revealed ? conf.dictLinks(card, fwd) : [];
+    const anchors = [dictPons, dictLeo];
+    for (const [i, anchor] of anchors.entries()) {
+      const link = links[i];
+      if (!link) {
+        anchor.hidden = true;
+        continue;
+      }
+      anchor.textContent = link[0];
+      anchor.href = link[1];
+      anchor.hidden = false;
+    }
+    if (!card || !revealed || !links.length) {
       dictBtn.hidden = true;
       setDictOpen(false);
       return;
     }
-    const q = encodeURIComponent(word).replaceAll("%20", "+");
-    const pair = esDe ? "deutsch-spanisch" : "spanisch-deutsch";
-    dictPons.href = `https://de.pons.com/übersetzung/${pair}/${q}`;
-    dictLeo.href = `https://dict.leo.org/spanisch-deutsch/${q}`;
     dictBtn.hidden = false;
   }
 
@@ -1357,7 +1481,7 @@ function renderStudy(setId) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || e.target?.isContentEditable) return;
-    if (!current || !settingsPop.hidden || !infoPop.hidden || !addWordDialog.hidden || !accountDialog.hidden) return;
+    if (!current || !settingsPop.hidden || !infoPop.hidden || !langPop.hidden || !addWordDialog.hidden || !accountDialog.hidden) return;
     if (e.key === "Escape" && !dictPop.hidden) {
       e.preventDefault();
       setDictOpen(false);
@@ -1377,7 +1501,7 @@ function renderStudy(setId) {
   };
   repaintStudy = () => {
     if (!current) return;
-    paintAnswer(current.card, state.direction !== "de-es");
+    paintAnswer(current.card, dirFor(setLang(set)) !== conf.dirRev);
   };
 
   showCard();
@@ -1627,7 +1751,7 @@ function renderConjugation(setId) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
-    if (!current || !settingsPop.hidden || !infoPop.hidden || !addWordDialog.hidden || !accountDialog.hidden) return;
+    if (!current || !settingsPop.hidden || !infoPop.hidden || !langPop.hidden || !addWordDialog.hidden || !accountDialog.hidden) return;
     if (modifierKeys.has(e.key)) return;
     e.preventDefault();
     if (!allRevealed) revealNext();
@@ -1764,6 +1888,8 @@ function cardFromSearchResult(hit) {
     targetArticle: hit.targetArticle || "",
     translations,
     pos: hit.pos || "",
+    roman: hit.roman || "",
+    phonetic: hit.phonetic || "",
     foundInDict: !!hit.foundInDict,
     paradigm: hit.paradigm || null,
   };
@@ -1825,6 +1951,7 @@ function sanitizeSetForShare(set) {
     id: set.id,
     title: set.title,
     kind: set.kind === "conjugation" ? "conjugation" : "vocab",
+    lang: setLang(set),
     createdAt: set.createdAt || "",
     cards: (set.cards || []).map((card) => ({
       id: card.id,
@@ -1834,6 +1961,8 @@ function sanitizeSetForShare(set) {
       targetArticle: card.targetArticle || "",
       translations: meaningList(card).slice(0, 3),
       pos: card.pos || "",
+      roman: card.roman || "",
+      phonetic: card.phonetic || "",
       foundInDict: !!card.foundInDict,
       paradigm: set.kind === "conjugation" ? card.paradigm || null : null,
     })),
@@ -1848,6 +1977,7 @@ function setFromShared(shared) {
     id: shared.id,
     title: shared.title,
     kind: shared.kind === "conjugation" ? "conjugation" : "vocab",
+    lang: LANGS[String(shared.lang || "")] ? shared.lang : "es",
     createdAt: shared.createdAt || now,
     updatedAt: now,
     cards: (shared.cards || []).map((card) => ({
@@ -1858,6 +1988,8 @@ function setFromShared(shared) {
       targetArticle: card.targetArticle || "",
       translations: meaningList(card).slice(0, 3),
       pos: card.pos || "",
+      roman: card.roman || "",
+      phonetic: card.phonetic || "",
       foundInDict: !!card.foundInDict,
       paradigm: shared.kind === "conjugation" ? card.paradigm || null : null,
     })),
@@ -1917,10 +2049,15 @@ function shareKindLabel(kind, count) {
   return count === 1 ? "1 Wort" : `${count} Wörter`;
 }
 
-function paintShareTable(cards, kind) {
+function paintShareTable(cards, kind, lang) {
   const table = document.getElementById("share-table");
   const body = document.getElementById("share-body");
   if (!table || !body) return;
+  const conf = langConf(lang || "es");
+  const headSource = document.getElementById("share-head-source");
+  const headTarget = document.getElementById("share-head-target");
+  if (headSource) headSource.textContent = conf.name;
+  if (headTarget) headTarget.textContent = conf.targetName;
   const list = Array.isArray(cards) ? cards : [];
   body.replaceChildren();
   table.hidden = list.length === 0;
@@ -1934,6 +2071,12 @@ function paintShareTable(cards, kind) {
       ? card.source || ""
       : formatWithArticle(card.source, card.sourceArticle);
     es.append(esWord);
+    if (card.phonetic) {
+      const phon = document.createElement("span");
+      phon.className = "phonetic-small";
+      phon.textContent = card.phonetic;
+      es.append(phon);
+    }
     const de = document.createElement("td");
     const meanings = meaningList(card);
     if (meanings.length) {
@@ -1980,7 +2123,7 @@ function bindShareImportDock(inlineBtn, onImport) {
     dock.classList.remove("is-visible");
     dock.hidden = true;
     view.classList.remove("is-importing");
-    unbindShareDock = () => {};
+    unbindShareDock = () => { };
   };
 }
 
@@ -2020,16 +2163,16 @@ function renderShare(shareId) {
       })(),
       ...(navigator.share
         ? [(() => {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "btn ghost";
-            btn.textContent = "Weitergeben";
-            btn.addEventListener("click", () => nativeShareLink(existing, existing.id));
-            return btn;
-          })()]
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn ghost";
+          btn.textContent = "Weitergeben";
+          btn.addEventListener("click", () => nativeShareLink(existing, existing.id));
+          return btn;
+        })()]
         : []),
     );
-    paintShareTable(existing.cards, existing.kind);
+    paintShareTable(existing.cards, existing.kind, existing.lang);
     return;
   }
 
@@ -2080,7 +2223,7 @@ function renderShare(shareId) {
       importBtn.textContent = "Importieren";
       importBtn.addEventListener("click", doImport);
       actionsEl.replaceChildren(importBtn);
-      paintShareTable(shared.cards, kind);
+      paintShareTable(shared.cards, kind, shared.lang);
       bindShareImportDock(importBtn, doImport);
     })
     .catch((err) => {
@@ -2136,8 +2279,25 @@ function syncThemeSetting() {
 }
 
 function syncDirectionSetting() {
-  const value = state.direction === "de-es" ? "de-es" : "es-de";
-  for (const input of directionInputs) input.checked = input.value === value;
+  const st = openStudySet();
+  const lang = st ? setLang(st) : state.language;
+  const conf = langConf(lang);
+  const value = dirFor(lang);
+  const [fwd, rev] = [...directionInputs];
+  const paintDir = (input, dir) => {
+    if (!input) return;
+    input.value = dir;
+    input.checked = value === dir;
+    const opt = input.closest("label")?.querySelector(".dir-option");
+    if (!opt) return;
+    const [a, b] = dir.split("-");
+    const aEl = opt.querySelector(".dir-a");
+    const bEl = opt.querySelector(".dir-b");
+    if (aEl) aEl.textContent = a.toUpperCase();
+    if (bEl) bEl.textContent = b.toUpperCase();
+  };
+  paintDir(fwd, conf.dirFwd);
+  paintDir(rev, conf.dirRev);
 }
 
 function syncSetSortSetting() {
@@ -2156,6 +2316,69 @@ function setInfoOpen(open) {
   infoPop.hidden = !open;
   infoBtn.setAttribute("aria-expanded", open ? "true" : "false");
 }
+
+function setLangOpen(open) {
+  langPop.hidden = !open;
+  langBtn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function paintLangButton() {
+  langSwitch.hidden = availableLangs.length < 2;
+  langFlag.src = langConf(state.language).flag;
+}
+
+function paintLangList() {
+  langList.replaceChildren();
+  for (const code of availableLangs) {
+    const conf = langConf(code);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = code === state.language ? "lang-option is-active" : "lang-option";
+    const flag = document.createElement("img");
+    flag.className = "flag";
+    flag.alt = "";
+    flag.src = conf.flag;
+    const label = document.createElement("span");
+    label.textContent = conf.name;
+    btn.append(flag, label);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      switchLanguage(code);
+    });
+    langList.append(btn);
+  }
+}
+
+function switchLanguage(code) {
+  setLangOpen(false);
+  if (!LANGS[code] || !availableLangs.includes(code) || code === state.language) return;
+  if (!state.directions) state.directions = {};
+  state.directions[state.language] = state.direction;
+  state.language = code;
+  state.direction = dirFor(code);
+  persist();
+  paintLangButton();
+  syncDirectionSetting();
+  const open = openSet();
+  if (open && setLang(open) !== code) {
+    location.hash = "#/";
+    return;
+  }
+  route();
+}
+
+langBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const open = langPop.hidden;
+  if (open) {
+    paintLangList();
+    setSettingsOpen(false);
+    setInfoOpen(false);
+  }
+  setLangOpen(open);
+});
+
+langPop.addEventListener("click", (e) => e.stopPropagation());
 
 infoBtn.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -2186,7 +2409,8 @@ settingsPop.addEventListener("change", (e) => {
   }
   const input = e.target.closest('input[name="direction"]');
   if (input) {
-    state.direction = input.value === "de-es" ? "de-es" : "es-de";
+    const st = openStudySet();
+    setDir(st ? setLang(st) : state.language, input.value);
     persist();
     refreshStudyCardSides();
     return;
@@ -2225,6 +2449,7 @@ settingsPop.addEventListener("change", (e) => {
 document.addEventListener("click", () => {
   if (!settingsPop.hidden) setSettingsOpen(false);
   if (!infoPop.hidden) setInfoOpen(false);
+  if (!langPop.hidden) setLangOpen(false);
   closeOpenSetMenu();
 });
 
@@ -2240,6 +2465,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (!settingsPop.hidden) setSettingsOpen(false);
   if (!infoPop.hidden) setInfoOpen(false);
+  if (!langPop.hidden) setLangOpen(false);
   if (openMenuButton) {
     const button = openMenuButton;
     closeOpenSetMenu();
@@ -2266,11 +2492,10 @@ function setAddWordOpen(open) {
     return;
   }
   const conj = set.kind === "conjugation";
+  const conf = langConf(setLang(set));
   addWordTitle.textContent = conj ? "Verb hinzufügen" : "Wort hinzufügen";
-  addWordLabel.textContent = conj
-    ? "Spanisch oder Deutsch suchen"
-    : "Spanisch oder Deutsch suchen";
-  addWordInput.placeholder = conj ? "z. B. hablar oder sprechen" : "z. B. casa oder Haus";
+  addWordLabel.textContent = conf.searchLabel;
+  addWordInput.placeholder = conj ? "z. B. hablar oder sprechen" : conf.searchPlaceholder;
   addWordStatus.textContent = "Tippe, um zu suchen…";
   setSettingsOpen(false);
   setInfoOpen(false);
@@ -2292,6 +2517,12 @@ function paintAddWordResults(set, hits) {
     const lemma = document.createElement("span");
     lemma.className = "lemma";
     lemma.textContent = formatWithArticle(hit.source, hit.sourceArticle);
+    if (hit.phonetic) {
+      const phon = document.createElement("span");
+      phon.className = "phonetic-small";
+      phon.textContent = hit.phonetic;
+      lemma.append(phon);
+    }
     const gloss = document.createElement("span");
     gloss.className = "gloss";
     gloss.textContent = hit.matched || meaningList(hit)[0] || hit.target || "";
@@ -2323,9 +2554,11 @@ async function runAddWordSearch(query) {
   addWordStatus.classList.remove("error");
   addWordStatus.textContent = "Suche…";
   const kind = set.kind === "conjugation" ? "conjugation" : "vocab";
+  const lang = setLang(set);
+  const langParam = lang !== "es" ? `&lang=${encodeURIComponent(lang)}` : "";
   try {
     const res = await fetch(
-      `/api/dict/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&limit=20`,
+      `/api/dict/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&limit=20${langParam}`,
     );
     const data = await res.json().catch(() => ({}));
     if (token !== addWordSearchToken) return;
@@ -2477,6 +2710,7 @@ function enterAccount(email, accountState, rev = 0) {
   pendingVerifyEmail = "";
   state = normalizeState(accountState && Array.isArray(accountState.sets) ? accountState : { sets: [] });
   stateReady = true;
+  applyLanguageFromState();
   syncThemeSetting();
   syncDirectionSetting();
   setAccountOpen(false);
@@ -2514,6 +2748,7 @@ async function doLogout() {
   accountDirty = false;
   state = await loadState();
   stateReady = true;
+  applyLanguageFromState();
   syncThemeSetting();
   syncDirectionSetting();
   setAccountOpen(false);
@@ -2666,6 +2901,7 @@ document.getElementById("btn-import").addEventListener("change", async (e) => {
     if (!state.theme) state.theme = previousTheme;
     persist();
     track("import");
+    applyLanguageFromState();
     syncThemeSetting();
     syncDirectionSetting();
     route();
@@ -2725,6 +2961,20 @@ async function boot() {
   app.removeAttribute("aria-busy");
   state = loaded;
   stateReady = true;
+  try {
+    const res = await fetch("/api/langs");
+    if (res.ok) {
+      const data = await res.json();
+      const codes = (data.languages || [])
+        .map((l) => String(l?.code || ""))
+        .filter((code) => LANGS[code]);
+      codes.sort((a, b) => (a === "es" ? -1 : 0) - (b === "es" ? -1 : 0));
+      if (codes.length) availableLangs = codes;
+    }
+  } catch {
+    // Older server without /api/langs: keep the built-in default.
+  }
+  applyLanguageFromState();
   syncThemeSetting();
   if (account) startAccountSync();
   else persist();

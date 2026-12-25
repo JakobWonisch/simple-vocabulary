@@ -1,6 +1,6 @@
 # Simple Vocabulary
 
-Lightweight Spanish↔German vocabulary trainer. Data stays in the browser (`localStorage`) with optional JSON export/import — or in an optional account that syncs everything. A small Go server serves the UI, the FreeDict-based dictionary, and an OpenRouter-backed set generator (swappable AI provider).
+Lightweight vocabulary trainer for Spanish↔German and Amharic↔German (more language pairs can be added as dictionary files). Data stays in the browser (`localStorage`) with optional JSON export/import — or in an optional account that syncs everything. A small Go server serves the UI, the FreeDict/Wiktextract-based dictionaries, and an OpenRouter-backed set generator (swappable AI provider).
 
 ## Screenshots
 
@@ -24,11 +24,12 @@ Mobile UI, dark and light themes: vocabulary sets are studied as tap-to-reveal f
 - Vocabulary sets stored locally
 - Optional accounts: sign up with email + verification code; while logged in the complete state (sets, progress, settings) lives server-side and local sets are disregarded. Signup can import the current local data; otherwise new accounts get the same initial collections as local users. Logged-out use is unchanged. Accounts live in SQLite (`ACCOUNTS_DIR/vocab.db`).
 - Admin usage page at `/admin` (set `ADMIN_PASSWORD`): users, active/inactive/new in the last n days, collections per user, daily visitors, page views, and action counts. Counting is anonymous and server-side, so adblockers do not affect it: only daily totals are kept; visitors are deduplicated with a hash of IP + user agent and a daily salt, and the salt and hashes are deleted once the day is over.
+- Multiple languages: switch via the flag button in the top right. Amharic cards show the fidel spelling with a German phonetic transcription underneath; conjugation is only offered where the language supports it
 - Topic → ~50 words via OpenRouter (free models supported)
 - Translations + articles (`el`/`la`, `der`/`die`/`das`) from the integrated dictionary
 - Flashcards: tap to reveal, tap again to advance
 - Semi-random order: unseen words are equal, then a word stays quiet for a per-level number of turns and becomes steadily more likely
-- Direction toggle: Spanish→German / German→Spanish
+- Direction toggle per language: e.g. Spanish→German / German→Spanish
 - Export / import JSON for other devices
 - Publish a set to the server and share a link (words only, no progress)
 
@@ -58,7 +59,8 @@ docker compose up --build
 | `OPENROUTER_FALLBACK_MODELS` | built-in free chain | Models tried on 429/503/timeout |
 | `OPENROUTER_PER_MODEL_TIMEOUT_SEC` | `25` | Per-model attempt timeout |
 | `OPENROUTER_MAX_ATTEMPTS` | `3` | Max models tried per generate |
-| `DICT_PATH` | `data/spa-deu.json` | Dictionary JSON |
+| `DICT_PATH` | `data/spa-deu.json` | Primary dictionary JSON (drives conjugation too) |
+| `DICT_DIR` | `data/dict` | Extra dictionaries: every `*.json` loads by its own `sourceLang` |
 | `SHARED_DIR` | `data/shared` | Published shareable sets |
 | `ACCOUNTS_DIR` | `data/accounts` | SQLite database (`vocab.db`): accounts, sessions, usage counters |
 | `ADMIN_PASSWORD` | — | Enables `/admin` (HTTP Basic auth, any user name) |
@@ -91,6 +93,32 @@ go run ./cmd/convertdict \
 
 Do not commit the raw WikDict SQLite file. See `data/LICENSE.dictionary`.
 
+### Extra languages (`data/dict/`)
+
+Every `*.json` under `DICT_DIR` (default `data/dict`) is loaded as an additional
+language keyed by its `sourceLang` and appears in the flag switcher.
+
+`data/dict/amh-deu.json` is built from the Kaikki.org Amharic extract (Wiktextract /
+English Wiktionary). Entries carry English glosses; German glosses are filled in via
+the WikDict **en-de** dictionary. Each entry also gets `roman` (the scholarly
+transliteration from Wiktionary) and `phonetic` (a German-reader sounding-out
+spelling generated from the fidel spelling). Rebuild:
+
+```bash
+curl -L -o kaikki-am.jsonl \
+  https://kaikki.org/dictionary/Amharic/kaikki.org-dictionary-Amharic.jsonl
+curl -L -o en-de.sqlite3 \
+  https://download.wikdict.com/dictionaries/sqlite/2/en-de.sqlite3
+
+go run ./cmd/convertdict \
+  -format kaikki -src am \
+  -in kaikki-am.jsonl \
+  -ende en-de.sqlite3 \
+  -out data/dict/amh-deu.json
+```
+
+Do not commit the raw JSONL or the WikDict SQLite file.
+
 ## Conjugations
 
 `data/spa-conj.json` is built from the Kaikki.org Spanish **verb** extract (Wiktextract / English Wiktionary), filtered to FreeDict headwords. Rebuild:
@@ -117,8 +145,10 @@ Implement `ai.Provider` in `internal/ai` and wire it in `cmd/server/main.go`. Op
 ## API
 
 - `GET /api/health`
-- `GET /api/dict/lookup?q=casa`
-- `POST /api/sets/generate` `{ "topic": "…", "count": 50 }`
+- `GET /api/langs` — `{ "languages": [{ "code", "sourceLang", "targetLang", "entries", "conjugation" }] }`
+- `GET /api/dict/lookup?q=casa&lang=es` (`lang` defaults to the primary dictionary)
+- `GET /api/dict/search?q=casa&kind=vocab&limit=20&lang=es`
+- `POST /api/sets/generate` `{ "topic": "…", "count": 50, "lang": "es" }`
 - `POST /api/sets/share` — publish a set (content only) under its UUID
 - `GET /api/sets/share/{id}` — fetch a published set
 - `POST /api/auth/signup` `{ "email", "password", "copyLocal", "state" }` — creates pending account, mails a code

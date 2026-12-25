@@ -18,12 +18,26 @@ function normalizeTheme(raw) {
 const defaultState = () => ({
   version: 1,
   theme: null, // light | dark | null (follow early/system choice until set)
-  direction: "es-de", // es-de | de-es
+  language: "es", // source language code (es | am | ...)
+  direction: "es-de", // current language's direction, kept for back-compat
+  directions: { es: "es-de" }, // remembered direction per language
   conjugation: defaultConjugation(),
   generate: defaultGenerate(),
   setSort: "created", // created | viewed
   sets: [],
 });
+
+const langCode = (raw) => (/^[a-z]{2,3}$/.test(raw) ? raw : "es");
+
+function normalizeDirections(raw) {
+  const out = {};
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw)) {
+      if (/^[a-z]{2,3}$/.test(k) && /^[a-z]{2,3}-[a-z]{2,3}$/.test(v)) out[k] = v;
+    }
+  }
+  return out;
+}
 
 function normalizeGenerate(raw) {
   const base = defaultGenerate();
@@ -43,6 +57,8 @@ export function normalizeState(parsed) {
     ...defaultState(),
     ...parsed,
     theme: normalizeTheme(parsed.theme),
+    language: langCode(parsed.language),
+    directions: normalizeDirections(parsed.directions),
     setSort: parsed.setSort === "viewed" ? "viewed" : "created",
     conjugation: {
       ...defaultConjugation(),

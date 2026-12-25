@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="de">
+
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -14,7 +15,7 @@
       try {
         const raw = localStorage.getItem(key);
         if (raw) theme = JSON.parse(raw)?.theme;
-      } catch {}
+      } catch { }
       if (theme !== "light" && theme !== "dark") {
         theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       }
@@ -25,22 +26,39 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;560;700&family=Fraunces:opsz,wght@9..144,500;9..144,700&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;560;700&family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Noto+Sans+Ethiopic:wght@400;700&display=swap"
+    rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
+
 <body>
   <div class="atmosphere" aria-hidden="true"></div>
   <header class="top">
     <a class="brand" href="#/" data-link>Simple Vocabulary</a>
     <div class="top-actions" id="top-actions">
-      <button type="button" class="icon-btn" id="account-btn" aria-label="Konto" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <div class="lang-switch" id="lang-switch" hidden>
+        <button type="button" class="icon-btn" id="lang-btn" aria-label="Sprache wählen" aria-haspopup="dialog"
+          aria-expanded="false" aria-controls="lang-pop">
+          <img class="flag" id="lang-flag" alt="" />
+        </button>
+        <div class="settings-pop lang-pop" id="lang-pop" role="dialog" aria-labelledby="lang-title" hidden>
+          <p class="settings-title" id="lang-title">Sprache</p>
+          <div class="lang-list" id="lang-list"></div>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" id="account-btn" aria-label="Konto" aria-haspopup="dialog"
+        aria-expanded="false" aria-controls="account-dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+          stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="8" r="4" />
           <path d="M4.5 20.5c1.3-3.9 4-6 7.5-6s6.2 2.1 7.5 6" />
         </svg>
       </button>
-      <button type="button" class="icon-btn" id="info-btn" aria-label="Info" aria-haspopup="dialog" aria-expanded="false" aria-controls="info-pop">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <button type="button" class="icon-btn" id="info-btn" aria-label="Info" aria-haspopup="dialog"
+        aria-expanded="false" aria-controls="info-pop">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+          stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 11v6" />
           <path d="M12 8h.01" />
@@ -48,26 +66,43 @@
       </button>
       <div class="settings-pop info-pop" id="info-pop" role="dialog" aria-labelledby="info-title" hidden>
         <p class="settings-title" id="info-title">Info</p>
-        <p>Auf dieser Seite kannst du spanische Vokabeln und Konjugationen lernen. Um interessante Wörter zu finden verwenden wir ein KI Modell. Die endgültigen Wörter und Definitionen kommen aus einem herkömmlichen Wörterbuch.</p>
+        <p>Auf dieser Seite kannst du Vokabeln und Konjugationen lernen. Um interessante Wörter zu finden
+          verwenden wir ein KI Modell. Die endgültigen Wörter und Definitionen kommen aus einem herkömmlichen
+          Wörterbuch.</p>
         <h2>Sammlungen</h2>
-        <p>Um eine neue Sammlung zu erstellen, nennst du ein Thema. Eine KI schlägt spanische Wörter vor, und übernommen werden nur die, die im eingebauten Wörterbuch stehen. Die deutschen Bedeutungen kommen aus diesem Wörterbuch.</p>
+        <p>Um eine neue Sammlung zu erstellen, nennst du ein Thema. Eine KI schlägt Wörter in der gewählten Sprache
+          vor, und übernommen werden nur die, die im eingebauten Wörterbuch stehen. Die deutschen Bedeutungen kommen
+          aus diesem Wörterbuch.
+        </p>
         <h2>Lernen</h2>
-        <p>Wörter werden zufällig ausgewählt. Ein Wort, das du gerade gesehen hast, kommt danach mit höherer Wahrscheinlichkeit wieder, um es gleich zu festigen. Je öfter du ein Wort gesehen hast, desto seltener wird es wiederholt.</p>
-        <p>Der Balken ist voll, wenn jedes Wort viermal aufgedeckt wurde. Jedes Aufdecken rückt ihn vor. Danach bleibt er voll, und die Prozentzahl zählt weitere Wiederholungen mit.</p>
+        <p>Wörter werden zufällig ausgewählt. Ein Wort, das du gerade gesehen hast, kommt danach mit höherer
+          Wahrscheinlichkeit wieder, um es gleich zu festigen. Je öfter du ein Wort gesehen hast, desto seltener wird es
+          wiederholt.</p>
+        <p>Der Balken ist voll, wenn jedes Wort viermal aufgedeckt wurde. Jedes Aufdecken rückt ihn vor. Danach bleibt
+          er voll, und die Prozentzahl zählt weitere Wiederholungen mit.</p>
         <h2>Statistik</h2>
-        <p>Im Menü einer Sammlung siehst du, wie oft jedes Wort gezeigt wurde und wie lange du im Schnitt bis zur Antwort brauchst.</p>
+        <p>Im Menü einer Sammlung siehst du, wie oft jedes Wort gezeigt wurde und wie lange du im Schnitt bis zur
+          Antwort brauchst.</p>
         <h2>Teilen</h2>
-        <p>Über „Teilen“ im Menü einer Sammlung legst du die Wörter (ohne Fortschritt) auf dem Server ab und kannst einen Link kopieren oder weitergeben. Wer den Link öffnet, kann die Sammlung bei sich importieren.</p>
+        <p>Über „Teilen“ im Menü einer Sammlung legst du die Wörter (ohne Fortschritt) auf dem Server ab und kannst
+          einen Link kopieren oder weitergeben. Wer den Link öffnet, kann die Sammlung bei sich importieren.</p>
         <h2>Vokabeln und Konjugation</h2>
-        <p>Vokabeln sind Karteikarten: ein Wort, dann die Übersetzung. Die Richtung (Deutsch zu Spanisch oder Spanisch zu Deutsch) stellst du in den Einstellungen auf der Übungsseite ein.</p>
-        <p>Konjugation sammelt Verben zum Thema. Du übst die Formen zu Modus und Zeit, in fester oder zufälliger Reihenfolge.</p>
+        <p>Vokabeln sind Karteikarten: ein Wort, dann die Übersetzung. Die Fragerichtung stellst du in den
+          Einstellungen auf der Übungsseite ein. Die Sprache wählst du über die Flagge oben rechts.</p>
+        <p>Konjugation sammelt Verben zum Thema. Du übst die Formen zu Modus und Zeit, in fester oder zufälliger
+          Reihenfolge.</p>
         <h2>Nutzungsstatistik</h2>
-        <p>Der Server zählt anonym, wie oft die Seite aufgerufen und Funktionen genutzt werden (z. B. aufgedeckte Karten, erstellte Sammlungen). Gespeichert werden nur Tagessummen – keine IP-Adressen, keine Cookies, keine Zuordnung zu Personen. Für Konten wird zusätzlich der Zeitpunkt der letzten Nutzung gespeichert.</p>
-       </div>
-      <button type="button" class="icon-btn" id="settings-btn" aria-label="Einstellungen" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-pop">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <p>Der Server zählt anonym, wie oft die Seite aufgerufen und Funktionen genutzt werden (z. B. aufgedeckte
+          Karten, erstellte Sammlungen). Gespeichert werden nur Tagessummen – keine IP-Adressen, keine Cookies, keine
+          Zuordnung zu Personen. Für Konten wird zusätzlich der Zeitpunkt der letzten Nutzung gespeichert.</p>
+      </div>
+      <button type="button" class="icon-btn" id="settings-btn" aria-label="Einstellungen" aria-haspopup="dialog"
+        aria-expanded="false" aria-controls="settings-pop">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+          stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       </button>
       <div class="settings-pop" id="settings-pop" role="dialog" aria-labelledby="settings-title" hidden>
@@ -90,11 +125,21 @@
           <div class="kind-switch" role="radiogroup" aria-label="Fragerichtung">
             <label class="kind-option">
               <input type="radio" name="direction" value="es-de" />
-              <span class="dir-option">ES<svg class="dir-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></svg>DE</span>
+              <span class="dir-option"><span class="dir-a">ES</span><svg class="dir-arrow" viewBox="0 0 24 24"
+                  aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                  stroke-linejoin="round">
+                  <path d="M5 12h14" />
+                  <path d="M13 6l6 6-6 6" />
+                </svg><span class="dir-b">DE</span></span>
             </label>
             <label class="kind-option">
               <input type="radio" name="direction" value="de-es" />
-              <span class="dir-option">DE<svg class="dir-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></svg>ES</span>
+              <span class="dir-option"><span class="dir-a">DE</span><svg class="dir-arrow" viewBox="0 0 24 24"
+                  aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                  stroke-linejoin="round">
+                  <path d="M5 12h14" />
+                  <path d="M13 6l6 6-6 6" />
+                </svg><span class="dir-b">ES</span></span>
             </label>
           </div>
         </fieldset>
@@ -161,8 +206,10 @@
     <div class="add-word-panel" role="dialog" aria-modal="true" aria-labelledby="add-word-title">
       <div class="add-word-head">
         <p class="settings-title" id="add-word-title">Wort hinzufügen</p>
-        <button type="button" class="icon-btn add-word-close" id="add-word-close" aria-label="Schließen" data-add-word-close>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn add-word-close" id="add-word-close" aria-label="Schließen"
+          data-add-word-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 6l12 12" />
             <path d="M18 6L6 18" />
           </svg>
@@ -170,7 +217,8 @@
       </div>
       <label class="field add-word-field">
         <span id="add-word-label">Spanisch oder Deutsch suchen</span>
-        <input type="search" id="add-word-input" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="z. B. casa oder Haus" />
+        <input type="search" id="add-word-input" autocomplete="off" spellcheck="false" enterkeyhint="search"
+          placeholder="z. B. casa oder Haus" />
       </label>
       <p class="add-word-status" id="add-word-status" role="status" aria-live="polite"></p>
       <ul class="add-word-results" id="add-word-results"></ul>
@@ -182,8 +230,10 @@
     <div class="add-word-panel account-panel" role="dialog" aria-modal="true" aria-labelledby="account-title">
       <div class="add-word-head">
         <p class="settings-title" id="account-title">Konto</p>
-        <button type="button" class="icon-btn add-word-close" id="account-close" aria-label="Schließen" data-account-close>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="icon-btn add-word-close" id="account-close" aria-label="Schließen"
+          data-account-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 6l12 12" />
             <path d="M18 6L6 18" />
           </svg>
@@ -191,7 +241,8 @@
       </div>
       <div class="account-body" id="account-panel-user" hidden>
         <p class="account-user-line">Angemeldet als <strong id="account-email"></strong></p>
-        <p class="account-note">Sammlungen und Statistiken werden in deinem Konto gespeichert und auf jedem Gerät synchronisiert.</p>
+        <p class="account-note">Sammlungen und Statistiken werden in deinem Konto gespeichert und auf jedem Gerät
+          synchronisiert.</p>
         <button type="button" class="btn ghost" id="account-logout">Abmelden</button>
       </div>
       <form class="account-form" id="account-form-login">
@@ -228,7 +279,8 @@
         <p class="account-note" id="verify-note"></p>
         <label class="field account-field">
           <span>Bestätigungscode</span>
-          <input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="6-stelliger Code" />
+          <input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required
+            autocomplete="one-time-code" placeholder="6-stelliger Code" />
         </label>
         <button type="submit" class="btn primary">Bestätigen</button>
         <div class="account-row">
@@ -243,14 +295,17 @@
   <main id="app"></main>
 
   <footer class="site-credit">
-    <a href="https://github.com/JakobWonisch/simple-vocabulary" target="_blank" rel="noopener noreferrer" aria-label="made with love by Jakob Wonisch">made with <span aria-hidden="true">♥</span> by Jakob Wonisch</a>
+    <a href="https://github.com/JakobWonisch/simple-vocabulary" target="_blank" rel="noopener noreferrer"
+      aria-label="made with love by Jakob Wonisch">made with <span aria-hidden="true">♥</span> by Jakob Wonisch</a>
   </footer>
 
   <template id="tpl-home">
     <section class="view home">
-      <div class="home-tabs" role="tablist" aria-label="Sammlungsart">
-        <button type="button" class="home-tab" id="tab-vocab" role="tab" aria-selected="true" aria-controls="panel-vocab">Vokabeln</button>
-        <button type="button" class="home-tab" id="tab-conj" role="tab" aria-selected="false" aria-controls="panel-conj" tabindex="-1">Konjugation</button>
+      <div class="home-tabs" id="home-tabs" role="tablist" aria-label="Sammlungsart">
+        <button type="button" class="home-tab" id="tab-vocab" role="tab" aria-selected="true"
+          aria-controls="panel-vocab">Vokabeln</button>
+        <button type="button" class="home-tab" id="tab-conj" role="tab" aria-selected="false" aria-controls="panel-conj"
+          tabindex="-1">Konjugation</button>
       </div>
       <div class="home-panel" id="panel-vocab" role="tabpanel" aria-labelledby="tab-vocab">
         <div class="set-scroll">
@@ -277,42 +332,49 @@
     <section class="view create">
       <a class="back" href="#/" data-link>← Sammlungen</a>
       <h1>Neue Sammlung</h1>
-      <p class="lede" id="create-lede">Beschreibe ein Thema. Wir erzeugen etwa 25 spanische Wörter und schlagen die deutschen Übersetzungen im eingebauten Wörterbuch nach.</p>
+      <p class="lede" id="create-lede">Beschreibe ein Thema. Wir erzeugen etwa 25 spanische Wörter und schlagen die
+        deutschen Übersetzungen im eingebauten Wörterbuch nach.</p>
       <form id="create-form" class="create-form">
-        <div class="kind-switch" role="radiogroup" aria-label="Art der Sammlung">
+        <div class="kind-switch" id="create-kind-switch" role="radiogroup" aria-label="Art der Sammlung">
           <label class="kind-option">
             <input type="radio" name="kind" value="vocab" checked />
             <span>Vokabeln</span>
           </label>
-          <label class="kind-option">
+          <label class="kind-option" id="create-kind-conj">
             <input type="radio" name="kind" value="conjugation" />
             <span>Konjugation</span>
           </label>
         </div>
         <label class="field">
           <span>Thema</span>
-          <input name="topic" type="text" required maxlength="200" placeholder="z. B. Essen im Restaurant bestellen" autocomplete="off" />
+          <input name="topic" type="text" required maxlength="200" placeholder="z. B. Essen im Restaurant bestellen"
+            autocomplete="off" />
         </label>
         <div class="options-row">
-            <div class="field">
-              <span id="difficulty-label">Schwierigkeit</span>
-              <div class="pick">
-                <button type="button" class="pick-toggle" aria-labelledby="difficulty-label" aria-haspopup="listbox" aria-expanded="false" aria-controls="difficulty-list">
-                  <span class="pick-value">Einfach</span>
-                  <svg class="pick-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
-                </button>
-                <div class="pick-menu" id="difficulty-list" role="listbox" aria-labelledby="difficulty-label" hidden>
-                  <button type="button" class="pick-option" role="option" data-value="easy" aria-selected="true">Einfach</button>
-                  <button type="button" class="pick-option" role="option" data-value="medium">Mittel</button>
-                  <button type="button" class="pick-option" role="option" data-value="hard">Schwierig</button>
-                </div>
-                <input type="hidden" name="difficulty" value="easy" />
+          <div class="field">
+            <span id="difficulty-label">Schwierigkeit</span>
+            <div class="pick">
+              <button type="button" class="pick-toggle" aria-labelledby="difficulty-label" aria-haspopup="listbox"
+                aria-expanded="false" aria-controls="difficulty-list">
+                <span class="pick-value">Einfach</span>
+                <svg class="pick-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+                  stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              <div class="pick-menu" id="difficulty-list" role="listbox" aria-labelledby="difficulty-label" hidden>
+                <button type="button" class="pick-option" role="option" data-value="easy"
+                  aria-selected="true">Einfach</button>
+                <button type="button" class="pick-option" role="option" data-value="medium">Mittel</button>
+                <button type="button" class="pick-option" role="option" data-value="hard">Schwierig</button>
               </div>
+              <input type="hidden" name="difficulty" value="easy" />
             </div>
-            <label class="field">
-              <span id="create-count-label">Wortanzahl</span>
-              <input name="count" type="number" min="10" max="100" value="25" />
-            </label>
+          </div>
+          <label class="field">
+            <span id="create-count-label">Wortanzahl</span>
+            <input name="count" type="number" min="10" max="100" value="25" />
+          </label>
         </div>
         <button type="submit" class="btn primary" id="create-submit">Sammlung erzeugen</button>
         <p class="status" id="create-status" role="status" aria-live="polite"></p>
@@ -329,27 +391,34 @@
           <span class="progress" id="study-progress"></span>
         </div>
       </div>
-      <div class="mastery" id="study-mastery" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Fortschritt, 100 % sind 4 Wiederholungen pro Wort">
+      <div class="mastery" id="study-mastery" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+        aria-label="Fortschritt, 100 % sind 4 Wiederholungen pro Wort">
         <span class="mastery-track"><span class="mastery-fill"></span></span>
         <span class="mastery-pct">0 %</span>
       </div>
       <div class="flashcard" id="flashcard" role="button" tabindex="0" aria-live="polite">
         <div class="card-tools">
           <div class="dict-menu" id="card-dict-menu">
-            <button type="button" class="card-tool dict-lookup" id="card-dict" hidden aria-label="Im Wörterbuch nachschlagen" aria-haspopup="menu" aria-expanded="false" aria-controls="card-dict-pop">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <button type="button" class="card-tool dict-lookup" id="card-dict" hidden
+              aria-label="Im Wörterbuch nachschlagen" aria-haspopup="menu" aria-expanded="false"
+              aria-controls="card-dict-pop">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+                stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M9.5 9a2.5 2.5 0 1 1 3.2 2.4c-.8.3-1.2.9-1.2 1.6" />
                 <path d="M12 17h.01" />
               </svg>
             </button>
             <div class="dict-pop" id="card-dict-pop" role="menu" hidden>
-              <a role="menuitem" id="card-dict-pons" target="_blank" rel="noopener noreferrer">Eintrag auf PONS anzeigen</a>
-              <a role="menuitem" id="card-dict-leo" target="_blank" rel="noopener noreferrer">Eintrag auf LEO anzeigen</a>
+              <a role="menuitem" id="card-dict-pons" target="_blank" rel="noopener noreferrer">Eintrag auf PONS
+                anzeigen</a>
+              <a role="menuitem" id="card-dict-leo" target="_blank" rel="noopener noreferrer">Eintrag auf LEO
+                anzeigen</a>
             </div>
           </div>
           <button type="button" class="card-tool flip-back" id="card-flip-back" hidden aria-label="Zurück zur Frage">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               <path d="M3 3v5h5" />
             </svg>
@@ -359,8 +428,10 @@
           <span class="prompt-lang" id="card-prompt-lang"></span>
           <span class="word-line" id="card-prompt-line">
             <span class="prompt" id="card-prompt"></span>
-            <button type="button" class="card-tool remove-card" id="card-remove" hidden aria-label="Wort aus der Sammlung entfernen">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <button type="button" class="card-tool remove-card" id="card-remove" hidden
+              aria-label="Wort aus der Sammlung entfernen">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+                stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 6h18" />
                 <path d="M8 6V4h8v2" />
                 <path d="M19 6l-1 14H6L5 6" />
@@ -369,12 +440,14 @@
               </svg>
             </button>
           </span>
+          <span class="phonetic" id="card-prompt-phon"></span>
         </span>
         <span class="face" id="card-answer-wrap" hidden>
           <span class="answer-lang" id="card-answer-lang"></span>
           <span class="word-line" id="card-answer-line">
             <span class="answer" id="card-answer"></span>
           </span>
+          <span class="phonetic" id="card-answer-phon"></span>
           <span class="answer-alts" id="card-answer-alts" hidden>
             <span class="answer-alts-label" id="card-answer-alts-label"></span>
             <ul id="card-answer-alts-list"></ul>
@@ -399,14 +472,17 @@
           <span class="progress" id="conj-progress"></span>
         </div>
       </div>
-      <div class="mastery" id="conj-mastery" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Fortschritt, 100 % sind 4 Wiederholungen pro Wort">
+      <div class="mastery" id="conj-mastery" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+        aria-label="Fortschritt, 100 % sind 4 Wiederholungen pro Wort">
         <span class="mastery-track"><span class="mastery-fill"></span></span>
         <span class="mastery-pct">0 %</span>
       </div>
       <div class="conj-head">
         <p class="conj-focus" id="conj-focus"></p>
-        <button type="button" class="card-tool remove-card" id="conj-remove" hidden aria-label="Verb aus der Sammlung entfernen">
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="card-tool remove-card" id="conj-remove" hidden
+          aria-label="Verb aus der Sammlung entfernen">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"
+            stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 6h18" />
             <path d="M8 6V4h8v2" />
             <path d="M19 6l-1 14H6L5 6" />
@@ -441,9 +517,12 @@
       <table class="stats-table">
         <thead>
           <tr>
-            <th aria-sort="none"><button type="button" class="stats-sort" data-sort="word" data-first="asc">Wort</button></th>
-            <th class="num" aria-sort="none"><button type="button" class="stats-sort" data-sort="seen" data-first="desc">Gesehen</button></th>
-            <th class="num" aria-sort="none"><button type="button" class="stats-sort" data-sort="time" data-first="desc">Ø Zeit</button></th>
+            <th aria-sort="none"><button type="button" class="stats-sort" data-sort="word"
+                data-first="asc">Wort</button></th>
+            <th class="num" aria-sort="none"><button type="button" class="stats-sort" data-sort="seen"
+                data-first="desc">Gesehen</button></th>
+            <th class="num" aria-sort="none"><button type="button" class="stats-sort" data-sort="time"
+                data-first="desc">Ø Zeit</button></th>
           </tr>
         </thead>
         <tbody id="stats-body"></tbody>
@@ -466,8 +545,8 @@
       <table class="stats-table share-table" id="share-table" hidden>
         <thead>
           <tr>
-            <th>Spanisch</th>
-            <th>Deutsch</th>
+            <th id="share-head-source">Spanisch</th>
+            <th id="share-head-target">Deutsch</th>
           </tr>
         </thead>
         <tbody id="share-body"></tbody>
@@ -480,4 +559,5 @@
 
   <script type="module" src="/js/app.js"></script>
 </body>
+
 </html>
