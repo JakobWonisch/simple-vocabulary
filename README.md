@@ -188,7 +188,7 @@ Implement `ai.Provider` in `internal/ai` and wire it in `cmd/server/main.go`. Op
 - `GET /api/langs` — `{ "languages": [{ "code", "sourceLang", "targetLang", "entries", "conjugation" }] }`
 - `GET /api/dict/lookup?q=casa&lang=es` (`lang` defaults to the primary dictionary)
 - `GET /api/dict/search?q=casa&kind=vocab&limit=20&lang=es`
-- `POST /api/sets/generate` `{ "topic": "…", "count": 50, "lang": "es" }`
+- `POST /api/sets/generate` `{ "topic": "…", "count": 50, "lang": "es" }` — plain JSON, or SSE `data:` events (`progress`, then `result`/`error`) when the request sends `Accept: text/event-stream`
 - `POST /api/sets/share` — publish a set (content only) under its UUID
 - `GET /api/sets/share/{id}` — fetch a published set
 - `POST /api/auth/signup` `{ "email", "password", "copyLocal", "state" }` — creates pending account, mails a code

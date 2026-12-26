@@ -34,6 +34,23 @@ type GenerateRequest struct {
 	Exclude    []string // lemmas already proposed; must not be repeated
 	Kind       string   // KindConjugation, or empty for a mixed vocabulary list
 	Difficulty string   // DifficultyEasy, DifficultyMedium, or DifficultyHard
+	// Progress, when set, receives ProgressEvent updates while the request
+	// runs (e.g. which model is being tried).
+	Progress func(ProgressEvent)
+}
+
+// ProgressEvent is one step inside GenerateVocabulary, emitted through
+// GenerateRequest.Progress when the caller set it.
+type ProgressEvent struct {
+	// Stage is "attempt" when a model request starts, or "failed" when it
+	// ended without a usable answer and the next model is tried.
+	Stage string `json:"stage"`
+	Model string `json:"model,omitempty"`
+	// Attempt and Total locate the model in the configured fallback list.
+	Attempt int `json:"attempt,omitempty"`
+	Total   int `json:"total,omitempty"`
+	// Detail explains a "failed" stage: "rate-limited", "timeout", or "error".
+	Detail string `json:"detail,omitempty"`
 }
 
 // NormalizeDifficulty maps a request value to a known level.

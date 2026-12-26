@@ -1198,12 +1198,31 @@ function renderCreate(kindHint) {
     submit.disabled = true;
     status.classList.remove("error");
     const started = Date.now();
-    const selecting = kind === "conjugation" ? "Verben werden ausgewählt…" : "Wörter werden ausgewählt…";
-    const lookingUp = "Definitionen werden nachgeschlagen…";
+    const wordUnit = kind === "conjugation" ? "Verben" : "Wörter";
+    const modelName = (m) => String(m || "").split("/").pop().replace(/:free$/, "") || "Modell";
+    let lastText = kind === "conjugation" ? "Verben werden ausgewählt…" : "Wörter werden ausgewählt…";
     const showStatus = () => {
       const s = Math.floor((Date.now() - started) / 1000);
-      // Stay on selection, then briefly mention the dictionary lookup.
-      status.textContent = s >= 4 && s % 6 >= 4 ? lookingUp : selecting;
+      status.textContent = s > 0 ? `${lastText} (${s} s)` : lastText;
+    };
+    const progressText = (ev) => {
+      const m = modelName(ev.model);
+      switch (ev.stage) {
+        case "request":
+          return ev.round > 1
+            ? `Nur ${ev.found}/${ev.want} ${wordUnit} im Wörterbuch – weitere werden angefragt…`
+            : lastText;
+        case "attempt":
+          return `Anfrage an ${m} (${ev.attempt}/${ev.total})…`;
+        case "failed":
+          if (ev.reason === "rate-limited") return `${m} ist überlastet – nächstes Modell…`;
+          if (ev.reason === "timeout") return `${m} antwortet nicht rechtzeitig – nächstes Modell…`;
+          return `${m} fehlgeschlagen – nächstes Modell…`;
+        case "lookup":
+          return `${ev.found}/${ev.want} ${wordUnit} im Wörterbuch gefunden…`;
+        default:
+          return "";
+      }
     };
     showStatus();
     const tick = setInterval(showStatus, 500);
@@ -1214,13 +1233,50 @@ function renderCreate(kindHint) {
     try {
       const res = await fetch("/api/sets/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({ topic, count, kind, difficulty, lang: state.language }),
         signal: controller.signal,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(uiMessage(data.error, "Generation failed"));
-      if (!data.cards?.length) throw new Error(uiMessage("", "No cards returned — try a broader topic"));
+      let data = null;
+      if ((res.headers.get("content-type") || "").includes("event-stream")) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        for (; ;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let sep;
+          while ((sep = buf.indexOf("\n\n")) >= 0) {
+            const block = buf.slice(0, sep);
+            buf = buf.slice(sep + 2);
+            for (const line of block.split("\n")) {
+              if (!line.startsWith("data:")) continue;
+              let ev;
+              try {
+                ev = JSON.parse(line.slice(5));
+              } catch {
+                continue;
+              }
+              if (ev.type === "result") {
+                data = ev;
+              } else if (ev.type === "error" || ev.error) {
+                throw new Error(uiMessage(ev.error, "Generation failed"));
+              } else {
+                const text = progressText(ev);
+                if (text) {
+                  lastText = text;
+                  showStatus();
+                }
+              }
+            }
+          }
+        }
+      } else {
+        data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(uiMessage(data.error, "Generation failed"));
+      }
+      if (!data?.cards?.length) throw new Error(uiMessage("", "No cards returned — try a broader topic"));
 
       const set = {
         id: uid(),

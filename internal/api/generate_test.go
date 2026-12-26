@@ -112,7 +112,7 @@ func TestGenerateRefillsFromSpareRequest(t *testing.T) {
 	}}
 	srv := New(testDict(t), stub, t.TempDir())
 
-	cards, _, err := srv.dictionaryCards(context.Background(), srv.Dict, "home", 3, ai.DifficultyMedium)
+	cards, _, err := srv.dictionaryCards(context.Background(), srv.Dict, "home", 3, ai.DifficultyMedium, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestGenerateFailsWhenDictionaryCannotFillSet(t *testing.T) {
 	stub := &scriptedAI{batches: [][]ai.WordSuggestion{misses, misses, misses}}
 	srv := New(testDict(t), stub, t.TempDir())
 
-	_, _, err := srv.dictionaryCards(context.Background(), srv.Dict, "nowhere", 2, "")
+	_, _, err := srv.dictionaryCards(context.Background(), srv.Dict, "nowhere", 2, "", nil)
 	if err != errNotEnoughMatches {
 		t.Fatalf("err %v", err)
 	}
@@ -231,6 +231,49 @@ func TestConjParadigmsLookup(t *testing.T) {
 	}
 	if _, ok := resp.Paradigms["nada"]; ok {
 		t.Fatal("unknown lemma returned")
+	}
+}
+
+func TestGenerateStreamsProgressEvents(t *testing.T) {
+	stub := &scriptedAI{batches: [][]ai.WordSuggestion{{
+		{Lemma: "casa", Translation: "Gebäude"},
+		{Lemma: "perro"},
+		{Lemma: "gato"},
+	}}}
+	srv := New(testDict(t), stub, t.TempDir())
+	req := httptest.NewRequest(http.MethodPost, "/api/sets/generate", strings.NewReader(`{"topic":"home","count":3}`))
+	req.Header.Set("Accept", "text/event-stream")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content-type %q body %s", ct, rec.Body.String())
+	}
+	var events []map[string]any
+	for _, block := range strings.Split(rec.Body.String(), "\n\n") {
+		line, ok := strings.CutPrefix(strings.TrimSpace(block), "data: ")
+		if !ok {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("bad event %q: %v", line, err)
+		}
+		events = append(events, ev)
+	}
+	if len(events) < 3 {
+		t.Fatalf("events %v", events)
+	}
+	if events[0]["type"] != "progress" || events[0]["stage"] != "request" {
+		t.Fatalf("first event %v", events[0])
+	}
+	last := events[len(events)-1]
+	if last["type"] != "result" {
+		t.Fatalf("last event %v", last)
+	}
+	cards, _ := last["cards"].([]any)
+	if len(cards) != 3 {
+		t.Fatalf("result cards %v", last["cards"])
 	}
 }
 

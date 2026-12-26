@@ -114,10 +114,17 @@ func (o *OpenRouter) GenerateVocabulary(ctx context.Context, req GenerateRequest
 
 	prompt := buildPrompt(req)
 
+	report := func(stage, model string, attempt int, detail string) {
+		if req.Progress != nil {
+			req.Progress(ProgressEvent{Stage: stage, Model: model, Attempt: attempt, Total: len(o.Models), Detail: detail})
+		}
+	}
+
 	var lastErr error
 	rateLimitedAll := true
 	for i, model := range o.Models {
 		log.Printf("openrouter: trying %s (%d/%d)", model, i+1, len(o.Models))
+		report("attempt", model, i+1, "")
 		attemptCtx, cancel := context.WithTimeout(ctx, o.PerModelTimeout)
 		words, err := o.complete(attemptCtx, model, prompt, req.Count)
 		cancel()
@@ -130,16 +137,19 @@ func (o *OpenRouter) GenerateVocabulary(ctx context.Context, req GenerateRequest
 		lastErr = err
 		if errors.Is(attemptCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 			log.Printf("openrouter: %s timed out after %s", model, o.PerModelTimeout)
+			report("failed", model, i+1, "timeout")
 			rateLimitedAll = false
 			continue
 		}
 		if isRateLimited(err) {
 			log.Printf("openrouter: %s rate-limited, trying next", model)
+			report("failed", model, i+1, "rate-limited")
 			continue
 		}
 		rateLimitedAll = false
 		if isRetryable(err) {
 			log.Printf("openrouter: %s failed (%v), trying next", model, err)
+			report("failed", model, i+1, "error")
 			continue
 		}
 		return nil, err

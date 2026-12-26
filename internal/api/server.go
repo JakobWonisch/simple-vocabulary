@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -316,6 +317,25 @@ type conjugationCard struct {
 	Paradigm conjugation.Paradigm `json:"paradigm"`
 }
 
+// progressLine is one event streamed during set generation. Clients opt in
+// with "Accept: text/event-stream"; each event arrives as an SSE data
+// payload. Type is "progress", "result", or "error". Stage is "request"
+// (a fill round starts), "attempt"/"failed" (a provider model is tried),
+// or "lookup" (a batch was checked against the dictionary).
+type progressLine struct {
+	Type      string `json:"type"`
+	Stage     string `json:"stage,omitempty"`
+	Round     int    `json:"round,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Attempt   int    `json:"attempt,omitempty"`
+	Total     int    `json:"total,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	Ask       int    `json:"ask,omitempty"`
+	Found     int    `json:"found,omitempty"`
+	Want      int    `json:"want,omitempty"`
+	Suggested int    `json:"suggested,omitempty"`
+}
+
 func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if s.AI == nil {
 		writeError(w, http.StatusServiceUnavailable, "AI provider not configured (set OPENROUTER_API_KEY)")
@@ -362,41 +382,65 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Clients that accept event streams get one SSE data payload per
+	// generation step; everyone else keeps the single JSON response.
+	var emit func(any)
+	if strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		if flusher, ok := w.(http.Flusher); ok {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("X-Accel-Buffering", "no")
+			emit = func(v any) {
+				b, err := json.Marshal(v)
+				if err != nil {
+					return
+				}
+				_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+				flusher.Flush()
+			}
+		}
+	}
+	var report func(progressLine)
+	if emit != nil {
+		report = func(ev progressLine) { emit(ev) }
+	}
+
 	var (
 		cards     any
 		suggested int
 		err       error
 	)
 	if kind == ai.KindConjugation {
-		cards, suggested, err = s.conjugationCards(r.Context(), d, body.Topic, body.Count, difficulty)
+		cards, suggested, err = s.conjugationCards(r.Context(), d, body.Topic, body.Count, difficulty, report)
 	} else {
-		cards, suggested, err = s.dictionaryCards(r.Context(), d, body.Topic, body.Count, difficulty)
+		cards, suggested, err = s.dictionaryCards(r.Context(), d, body.Topic, body.Count, difficulty, report)
 	}
 	if err != nil {
 		log.Printf("generate: %v", err)
+		msg := "vocabulary generation failed"
+		status := http.StatusBadGateway
 		if errors.Is(err, errNotEnoughMatches) {
-			msg := "Not enough of the suggested words are in the dictionary. Try a broader topic."
+			msg = "Not enough of the suggested words are in the dictionary. Try a broader topic."
 			if kind == ai.KindConjugation {
 				msg = "Not enough of the suggested verbs are in the dictionary. Try a broader topic."
 			}
-			writeError(w, http.StatusBadGateway, msg)
-			return
-		}
-		msg := "vocabulary generation failed"
-		status := http.StatusBadGateway
-		if errors.Is(err, ai.ErrRateLimited) {
+		} else if errors.Is(err, ai.ErrRateLimited) {
 			status = http.StatusTooManyRequests
 			msg = "AI providers are rate-limited right now. Wait a minute and retry, or set OPENROUTER_MODEL to another model."
 		} else if strings.Contains(strings.ToLower(err.Error()), "rate") {
 			status = http.StatusTooManyRequests
 			msg = "AI rate limit hit. Retry shortly, or change OPENROUTER_MODEL."
 		}
+		if emit != nil {
+			emit(map[string]any{"type": "error", "error": msg})
+			return
+		}
 		writeError(w, status, msg)
 		return
 	}
 
 	s.track(analytics.SetGenerated)
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"topic":      body.Topic,
 		"kind":       kindOrVocab(kind),
 		"difficulty": difficulty,
@@ -405,7 +449,13 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		"cards":      cards,
 		"ai":         s.AI.Name(),
 		"createdAt":  time.Now().UTC().Format(time.RFC3339),
-	})
+	}
+	if emit != nil {
+		payload["type"] = "result"
+		emit(payload)
+		return
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func kindOrVocab(kind string) string {
@@ -463,11 +513,11 @@ func (s *Server) handleShareGet(w http.ResponseWriter, r *http.Request) {
 // dictionaryCards asks the model for more lemmas than the set needs, keeps only
 // dictionary headwords, and uses the spare suggestions to replace misses.
 // Follow-up requests use the same spare when one batch cannot fill the set.
-func (s *Server) dictionaryCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string) ([]dictionary.Card, int, error) {
-	return s.fill(ctx, d, topic, want, "", difficulty, func(dictionary.Card) bool { return true })
+func (s *Server) dictionaryCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string, report func(progressLine)) ([]dictionary.Card, int, error) {
+	return s.fill(ctx, d, topic, want, "", difficulty, func(dictionary.Card) bool { return true }, report)
 }
 
-func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string) ([]conjugationCard, int, error) {
+func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary, topic string, want int, difficulty string, report func(progressLine)) ([]conjugationCard, int, error) {
 	conj := s.Conjs[d.SourceLang]
 	raw, suggested, err := s.fill(ctx, d, topic, want, ai.KindConjugation, difficulty, func(card dictionary.Card) bool {
 		if conj == nil {
@@ -475,7 +525,7 @@ func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary,
 		}
 		_, ok := conj.Lookup(card.Source)
 		return ok
-	})
+	}, report)
 	if err != nil {
 		return nil, suggested, err
 	}
@@ -493,7 +543,10 @@ func (s *Server) conjugationCards(ctx context.Context, d *dictionary.Dictionary,
 	return cards, suggested, nil
 }
 
-func (s *Server) fill(ctx context.Context, d *dictionary.Dictionary, topic string, want int, kind, difficulty string, keep func(dictionary.Card) bool) ([]dictionary.Card, int, error) {
+func (s *Server) fill(ctx context.Context, d *dictionary.Dictionary, topic string, want int, kind, difficulty string, keep func(dictionary.Card) bool, report func(progressLine)) ([]dictionary.Card, int, error) {
+	if report == nil {
+		report = func(progressLine) {}
+	}
 	cards := make([]dictionary.Card, 0, want)
 	seen := map[string]struct{}{}
 	var exclude []string
@@ -501,6 +554,7 @@ func (s *Server) fill(ctx context.Context, d *dictionary.Dictionary, topic strin
 
 	for round := 0; round < maxFillRounds && len(cards) < want; round++ {
 		ask := want - len(cards) + spareLemmas
+		report(progressLine{Type: "progress", Stage: "request", Round: round + 1, Ask: ask, Found: len(cards), Want: want})
 		batch, err := s.AI.GenerateVocabulary(ctx, ai.GenerateRequest{
 			Topic:      topic,
 			Count:      ask,
@@ -509,6 +563,9 @@ func (s *Server) fill(ctx context.Context, d *dictionary.Dictionary, topic strin
 			Exclude:    exclude,
 			Kind:       kind,
 			Difficulty: difficulty,
+			Progress: func(ev ai.ProgressEvent) {
+				report(progressLine{Type: "progress", Stage: ev.Stage, Round: round + 1, Model: ev.Model, Attempt: ev.Attempt, Total: ev.Total, Reason: ev.Detail})
+			},
 		})
 		if err != nil {
 			return nil, suggested, err
@@ -542,6 +599,7 @@ func (s *Server) fill(ctx context.Context, d *dictionary.Dictionary, topic strin
 				break
 			}
 		}
+		report(progressLine{Type: "progress", Stage: "lookup", Round: round + 1, Found: len(cards), Want: want, Suggested: len(batch)})
 	}
 
 	if len(cards) < want {
